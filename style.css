@@ -214,6 +214,38 @@ h1 span {
 .game-location > span:first-child { color: #d5ae67; font-family: "Cormorant Garamond", Georgia, serif; font-size: 17px; }
 .location-rule { width: 25px; height: 1px; background: #c09d5b; }
 
+.flash-button {
+  position: absolute;
+  right: 5.2vw;
+  bottom: calc(8vh + 58px);
+  display: flex;
+  width: 174px;
+  height: 58px;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 13px;
+  overflow: hidden;
+  border: 1px solid rgb(226 192 119 / 57%);
+  color: #f0e5c9;
+  background: linear-gradient(115deg, rgb(41 34 52 / 95%), rgb(24 26 40 / 96%));
+  box-shadow: 0 0 24px rgb(215 174 95 / 13%), inset 0 1px rgb(255 246 216 / 8%);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 180ms ease, filter 180ms ease, transform 180ms ease;
+}
+
+.flash-button:hover:not(:disabled) { transform: translateY(-2px); border-color: #f4d184; filter: brightness(1.13); }
+.flash-button:focus-visible { outline: 2px solid #f0ce84; outline-offset: 4px; }
+.flash-button:disabled { border-color: rgb(157 148 161 / 28%); color: #a6a0a4; background: linear-gradient(115deg, rgb(34 33 43 / 95%), rgb(22 24 34 / 96%)); cursor: default; }
+.flash-emblem { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid rgb(224 194 129 / 55%); border-radius: 50%; color: #f4d184; background: rgb(210 167 88 / 12%); font-size: 20px; text-shadow: 0 0 12px #dfba70; }
+.flash-copy { display: grid; gap: 3px; }
+.flash-copy strong { font-size: 10px; letter-spacing: .2em; }
+.flash-copy small { color: #d5b875; font-size: 8px; letter-spacing: .13em; }
+.flash-button:disabled .flash-copy small { color: #aaa1ba; }
+.flash-key { margin-left: auto; padding: 3px 6px; border: 1px solid rgb(229 221 202 / 21%); color: rgb(237 229 211 / 66%); font-size: 8px; }
+.flash-meter { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; background: rgb(225 217 201 / 12%); }
+.flash-meter > span { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #a789d4, #e5bf74); transition: width 120ms linear; }
+
 .modal-backdrop {
   position: absolute;
   inset: 0;
@@ -269,6 +301,7 @@ h1 span {
   .game-topbar { padding: 24px 7vw; }
   .scene-label { font-size: 7px; letter-spacing: .1em; }
   .game-hint { right: 7vw; bottom: 5vh; padding: 10px 11px; font-size: 9px; }
+  .flash-button { right: 7vw; bottom: calc(5vh + 53px); }
   .game-location { left: 7vw; bottom: 5vh; font-size: 7px; }
 }
 
@@ -277,6 +310,7 @@ h1 span {
   .button-primary { min-width: 186px; }
   .button-quiet { font-size: 11px; }
   .scene-label { gap: 6px; }
+  .flash-button { width: 156px; }
   .game-location { gap: 7px; letter-spacing: .11em; }
   .location-rule { width: 15px; }
   .instructions-card { padding: 43px 27px 30px; }

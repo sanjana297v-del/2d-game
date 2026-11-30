@@ -6,6 +6,9 @@
   const titleScreen = document.getElementById("title-screen");
   const gameScreen = document.getElementById("game-screen");
   const modal = document.getElementById("instructions-modal");
+  const flashButton = document.getElementById("flash-button");
+  const flashStatus = document.getElementById("flash-status");
+  const flashMeterFill = document.getElementById("flash-meter-fill");
   const worldMap = { width: 4800, height: 3000 };
   const pathCenterY = x => 1500 + Math.sin(x / 540) * 270 + Math.sin(x / 190) * 45;
   const hero = {
@@ -61,6 +64,19 @@
     { x: 1060, y: pathCenterY(1060) - 340 }, { x: 1900, y: 430 }, { x: 3220, y: 2500 },
     { x: 4180, y: 1740 }
   ];
+  const flashRange = 450;
+  const flashDuration = 3;
+  const flashCooldown = 8;
+  const gears = [1080, 1860, 2700, 3500, 4260].map((x, i) => ({
+    x,
+    y: pathCenterY(x),
+    radius: 48,
+    teeth: 12,
+    angle: i * .31,
+    speed: (i % 2 ? -1 : 1) * (.42 + i * .045),
+    frozenUntil: 0,
+    safeUntilLeave: false
+  }));
   let width = 0;
   let height = 0;
   let scene = "title";
@@ -70,6 +86,10 @@
   let walking = false;
   let actionTarget = null;
   let fireflyGlowUntil = 0;
+  let flashReadyAt = 0;
+  let flashBurst = null;
+  let flashStatusLabel = "";
+  let flashMeterWidth = "";
   let message = "";
   let messageUntil = 0;
 
@@ -367,18 +387,18 @@
           solidObstacles.push(rock);
         }
       }
-      for (const obstacle of solidObstacles) {
-        const reach = obstacle.radius + 18;
-        const left = Math.floor((obstacle.x - reach) / 150);
-        const right = Math.floor((obstacle.x + reach) / 150);
-        const top = Math.floor((obstacle.y - reach) / 150);
-        const bottom = Math.floor((obstacle.y + reach) / 150);
-        for (let by = top; by <= bottom; by++) {
-          for (let bx = left; bx <= right; bx++) {
-            const key = `${bx}:${by}`;
-            if (!obstacleBuckets.has(key)) obstacleBuckets.set(key, []);
-            obstacleBuckets.get(key).push(obstacle);
-          }
+    }
+    for (const obstacle of solidObstacles) {
+      const reach = obstacle.radius + 18;
+      const left = Math.floor((obstacle.x - reach) / 150);
+      const right = Math.floor((obstacle.x + reach) / 150);
+      const top = Math.floor((obstacle.y - reach) / 150);
+      const bottom = Math.floor((obstacle.y + reach) / 150);
+      for (let by = top; by <= bottom; by++) {
+        for (let bx = left; bx <= right; bx++) {
+          const key = `${bx}:${by}`;
+          if (!obstacleBuckets.has(key)) obstacleBuckets.set(key, []);
+          obstacleBuckets.get(key).push(obstacle);
         }
       }
     }
