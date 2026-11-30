@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#080b17">
+    <meta name="description" content="Enter Chromatic Jungle, a magical forest adventure.">
+    <title>Chromatic Jungle</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script src="game.js" defer></script>
+  </head>
+  <body>
+    <main class="game-shell" aria-label="Chromatic Jungle adventure">
+      <canvas id="forest" aria-hidden="true"></canvas>
+
+      <section class="title-screen screen" id="title-screen" aria-labelledby="game-title">
+        <div class="title-copy">
+          <div class="eyebrow"><span class="eyebrow-rule"></span> A TALE OF THE UNTAMED <span class="eyebrow-rule"></span></div>
+          <h1 id="game-title">CHROMATIC<br><span>JUNGLE</span></h1>
+          <p class="title-description">Where moonlit paths wind through a world that remembers magic.</p>
+          <div class="title-actions">
+            <button class="button button-primary" id="play-button" type="button">
+              <span>Enter the forest</span><span class="button-arrow" aria-hidden="true">↗</span>
+            </button>
+            <button class="button button-quiet" id="instructions-button" type="button">How to play <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="title-footnote"><span class="small-star" aria-hidden="true">✧</span> BEST EXPERIENCED WITH THE LIGHTS LOW</div>
+        </div>
+        <div class="title-caption" aria-hidden="true">
+          <span class="caption-line"></span>
+          <span>THE OLD WOODS ARE WAKING</span>
+        </div>
+        <div class="version-mark" aria-hidden="true">A FOREST FABLE <span>·</span> 01</div>
+      </section>
+
+      <section class="game-screen screen" id="game-screen" aria-label="Forest gameplay" hidden>
+        <header class="game-topbar">
+          <button class="back-button" id="back-button" type="button" aria-label="Return to title screen"><span aria-hidden="true">←</span> <span>CHROMATIC JUNGLE</span></button>
+          <div class="scene-label"><span class="status-light"></span> THE WILDERNESS <span class="scene-divider">/</span> AFTER DUSK</div>
+        </header>
+        <div class="game-hint"><span class="hint-icon" aria-hidden="true">✧</span><span>Click anywhere to guide Elara</span></div>
+        <div class="game-location" aria-hidden="true"><span>01</span><span class="location-rule"></span><span>THE FORGOTTEN GLADE</span></div>
+      </section>
+
+      <div class="modal-backdrop" id="instructions-modal" hidden>
+        <section class="instructions-card" role="dialog" aria-modal="true" aria-labelledby="instructions-title">
+          <button class="modal-close" id="close-instructions" type="button" aria-label="Close instructions">×</button>
+          <div class="eyebrow modal-eyebrow"><span class="eyebrow-rule"></span> YOUR JOURNEY BEGINS <span class="eyebrow-rule"></span></div>
+          <h2 id="instructions-title">A little <em>guidance</em></h2>
+          <p>The forest has a way of revealing itself to those who wander. Point the way, and let the lights lead you deeper.</p>
+          <div class="instruction-row"><span class="instruction-symbol">⌖</span><div><strong>Find your way</strong><span>Click anywhere in the glade to guide Elara.</span></div></div>
+          <div class="instruction-row"><span class="instruction-symbol">✧</span><div><strong>Watch the shadows</strong><span>Not everything in the forest is what it seems.</span></div></div>
+          <button class="button button-primary modal-play" id="modal-play-button" type="button"><span>Enter the forest</span><span class="button-arrow" aria-hidden="true">↗</span></button>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
