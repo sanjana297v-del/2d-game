@@ -79,3 +79,72 @@
     </main>
   </body>
 </html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chromatic Jungle</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Phase 1 Title Screen -->
+    <section id="title-screen" class="screen active" aria-label="Title Screen">
+      <canvas id="title-canvas"></canvas>
+      <div class="title-overlay">
+        <h1 class="game-title">CHROMATIC JUNGLE</h1>
+        <div class="menu-buttons">
+          <button id="play-btn" class="btn btn-primary" type="button">Play</button>
+          <button id="instructions-btn" class="btn btn-secondary" type="button">Instructions</button>
+        </div>
+      </div>
+
+      <div id="instructions-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="instructions-heading">
+        <div class="modal-card">
+          <h2 id="instructions-heading">Instructions</h2>
+          <p>Click anywhere on the forest pathways, clearings, or wooden bridges to navigate the heroine around obstacles.</p>
+          <p>Use the <strong>FLASH</strong> button to unleash a golden-violet burst from her device—freezing nearby pathway gears for 3 seconds and stunning the pursuing Shadow Guardian for 2 seconds.</p>
+          <button id="close-instructions-btn" class="btn btn-secondary" type="button">Close</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full-Screen Gameplay Scene -->
+    <section id="game-screen" class="screen" aria-label="Enchanted Forest Exploration">
+      <canvas id="game-canvas"></canvas>
+
+      <div class="hud-top-bar">
+        <div id="danger-indicator" class="danger-indicator hidden" role="status" aria-live="polite">
+          <span class="danger-dot"></span>
+          <span id="danger-text">SHADOW GUARDIAN NEAR</span>
+        </div>
+        <button id="back-to-title-btn" class="hud-back-btn" type="button">Title Screen</button>
+      </div>
+
+      <div class="hud-ability-bar">
+        <button id="flash-btn" class="flash-btn" type="button" aria-label="Activate Magical Flash">
+          <span class="flash-btn-label">FLASH</span>
+          <span id="flash-cooldown-text" class="flash-cooldown-text">READY</span>
+          <span id="flash-cooldown-bar" class="flash-cooldown-bar"></span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Phase 4 Full-Screen Game Over Screen -->
+    <section id="gameover-screen" class="screen gameover-screen" aria-label="Game Over">
+      <div class="gameover-card">
+        <p class="gameover-eyebrow">THE SHADOWS CLOSED IN</p>
+        <h2 class="gameover-title">GAME OVER</h2>
+        <p class="gameover-subtitle">The Shadow Guardian caught the adventurer in the enchanted depths. Gather your light and try again.</p>
+        <div class="gameover-actions">
+          <button id="restart-btn" class="btn btn-primary" type="button">Restart</button>
+          <button id="gameover-title-btn" class="btn btn-secondary" type="button">Title Screen</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

@@ -15,6 +15,9 @@
   const flashMeterFill = document.getElementById("flash-meter-fill");
   const worldMap = { width: 4800, height: 3000 };
   const pathCenterY = x => 1500 + Math.sin(x / 540) * 270 + Math.sin(x / 190) * 45;
+  const walkableHalfWidth = 280;
+  const heroSpeed = 155;
+  const maxActorRadius = 28;
   const hero = {
     x: 800, y: pathCenterY(800), targetX: 800, targetY: pathCenterY(800),
     facing: 1, path: [], pathIndex: 0
@@ -35,7 +38,13 @@
   ];
   const lanterns = Array.from({ length: 8 }, (_, i) => {
     const x = 340 + i * 570;
-    return { x, y: pathCenterY(x) + (i % 2 ? 230 : -230), radius: 19, lit: false };
+    return {
+      x,
+      y: pathCenterY(x) + (i % 2 ? 230 : -230),
+      radius: 19,
+      safeRadius: 128,
+      lit: false
+    };
   });
   const worldMushrooms = Array.from({ length: 38 }, (_, i) => {
     const x = 165 + i * 124;
@@ -107,7 +116,7 @@
   let draggingHero = false;
   let dragOffsetX = 0;
   let dragOffsetY = 0;
-  const guardianSpawn = { x: 1480, y: pathCenterY(1480) };
+  const guardianSpawn = { x: 2450, y: pathCenterY(2450) };
   const guardian = {
     x: guardianSpawn.x,
     y: guardianSpawn.y,
@@ -115,6 +124,7 @@
     facing: -1,
     speed: 0,
     stunnedUntil: 0,
+    contactSince: null,
     path: [],
     pathIndex: 0,
     nextPathAt: 0,
@@ -300,7 +310,21 @@
     ctx.restore();
   }
 
-  function drawLantern(x, y, time, lit) {
+  function drawLantern(x, y, time, lit, safeRadius) {
+    ctx.save();
+    if (safeRadius > 0) {
+      ctx.fillStyle = lit ? "rgb(255 198 105 / 9%)" : "rgb(255 198 105 / 4%)";
+      ctx.beginPath();
+      ctx.arc(x, y, safeRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = lit ? "rgb(255 218 150 / 42%)" : "rgb(255 218 150 / 22%)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 9]);
+      ctx.beginPath();
+      ctx.arc(x, y, safeRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     glow(x, y - 10, 112, "rgba(255, 187, 83, ALPHA)", .2 + (lit ? .2 : 0) + Math.sin(time * 2) * .025);
     ctx.strokeStyle = "#313036";
     ctx.lineWidth = 4;
@@ -322,6 +346,7 @@
     ctx.beginPath();
     ctx.ellipse(x, y - 5, 3, 7, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   function drawEnvironment(time) {
@@ -417,8 +442,14 @@
         }
       }
     }
+    for (const mushroom of worldMushrooms) {
+      solidObstacles.push({ x: mushroom.x, y: mushroom.y, radius: mushroom.radius });
+    }
+    for (const lantern of lanterns) {
+      solidObstacles.push({ x: lantern.x, y: lantern.y + 12, radius: 13 });
+    }
     for (const obstacle of solidObstacles) {
-      const reach = obstacle.radius + 18;
+      const reach = obstacle.radius + maxActorRadius;
       const left = Math.floor((obstacle.x - reach) / 150);
       const right = Math.floor((obstacle.x + reach) / 150);
       const top = Math.floor((obstacle.y - reach) / 150);
@@ -500,6 +531,56 @@
       ctx.ellipse(x - rx * .18, y - ry * .28, rx * .42, 1.4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    for (const x of [1160, 2560, 3960]) drawWoodenBridge(x);
+  }
+
+  function drawWoodenBridge(x) {
+    const y = pathCenterY(x);
+    const tangent = Math.atan2(pathCenterY(x + 1) - pathCenterY(x - 1), 2);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(tangent);
+    const water = ctx.createLinearGradient(-28, 0, 28, 0);
+    water.addColorStop(0, "#10212d");
+    water.addColorStop(.5, "#23414b");
+    water.addColorStop(1, "#10212d");
+    ctx.fillStyle = water;
+    ctx.fillRect(-28, -410, 56, 820);
+    ctx.strokeStyle = "rgb(145 198 201 / 25%)";
+    ctx.lineWidth = 2;
+    for (let ripple = -350; ripple <= 350; ripple += 70) {
+      ctx.beginPath();
+      ctx.moveTo(-20, ripple);
+      ctx.quadraticCurveTo(0, ripple - 5, 20, ripple);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = "#302725";
+    ctx.fillRect(-74, -137, 148, 274);
+    for (let plank = -67; plank <= 67; plank += 14) {
+      ctx.fillStyle = Math.floor((plank + 67) / 14) % 2 ? "#70513a" : "#805e40";
+      ctx.fillRect(plank, -132, 11, 264);
+      ctx.strokeStyle = "rgb(31 25 24 / 60%)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(plank, -132, 11, 264);
+    }
+    ctx.strokeStyle = "#392d29";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(-68, -137);
+    ctx.lineTo(68, -137);
+    ctx.moveTo(-68, 137);
+    ctx.lineTo(68, 137);
+    ctx.stroke();
+    ctx.strokeStyle = "#b08a5b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-60, -137);
+    ctx.lineTo(60, -137);
+    ctx.moveTo(-60, 137);
+    ctx.lineTo(60, 137);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawAncientTree(item) {
@@ -811,7 +892,7 @@
     for (const lantern of lanterns) {
       if (lantern.x > camera.x - 150 && lantern.x < camera.x + 1590 &&
           lantern.y > camera.y - 150 && lantern.y < camera.y + 1050) {
-        drawLantern(lantern.x, lantern.y, time, lantern.lit);
+        drawLantern(lantern.x, lantern.y, time, lantern.lit, lantern.safeRadius);
       }
     }
     for (const mushroom of worldMushrooms) {
@@ -855,9 +936,11 @@
   const navColumns = Math.ceil(worldMap.width / navCellSize);
   const navRows = Math.ceil(worldMap.height / navCellSize);
 
-  function isBlockedAt(x, y, radius) {
+  function isBlockedAt(x, y, radius, actor) {
     radius = radius === undefined ? 18 : radius;
-    if (x < radius || y < radius || x > worldMap.width - radius || y > worldMap.height - radius) return true;
+    actor = actor === "guardian" ? actor : "hero";
+    if (x < radius || y < radius || x > worldMap.width - radius || y > worldMap.height - radius ||
+        Math.abs(y - pathCenterY(x)) + radius > walkableHalfWidth) return true;
     const nearby = obstacleBuckets.get(`${Math.floor(x / 150)}:${Math.floor(y / 150)}`) || [];
     for (const obstacle of nearby) {
       const combinedRadius = obstacle.radius + radius;
@@ -865,8 +948,16 @@
       const dy = y - obstacle.y;
       if (dx * dx + dy * dy < combinedRadius * combinedRadius) return true;
     }
+    if (actor === "guardian") {
+      for (const lantern of lanterns) {
+        const safeRadius = lantern.safeRadius + radius;
+        const dx = x - lantern.x;
+        const dy = y - lantern.y;
+        if (dx * dx + dy * dy < safeRadius * safeRadius) return true;
+      }
+    }
     for (const gear of gears) {
-      if (gear.frozenUntil > elapsed || gear.safeUntilLeave) continue;
+      if (gear.frozenUntil > elapsed || (actor === "hero" && gear.safeUntilLeave)) continue;
       const combinedRadius = gear.radius + radius;
       const dx = x - gear.x;
       const dy = y - gear.y;
@@ -875,12 +966,17 @@
     return false;
   }
 
-  function lineIsClear(x1, y1, x2, y2, radius) {
+  function lineIsClear(x1, y1, x2, y2, radius, actor) {
     const distance = Math.hypot(x2 - x1, y2 - y1);
-    const steps = Math.ceil(distance / 18);
+    const steps = Math.max(1, Math.ceil(distance / 18));
     for (let step = 1; step <= steps; step++) {
       const progress = step / steps;
-      if (isBlockedAt(x1 + (x2 - x1) * progress, y1 + (y2 - y1) * progress, radius)) return false;
+      if (isBlockedAt(
+        x1 + (x2 - x1) * progress,
+        y1 + (y2 - y1) * progress,
+        radius,
+        actor
+      )) return false;
     }
     return true;
   }
@@ -891,21 +987,21 @@
     return { x: x * navCellSize + navCellSize / 2, y: y * navCellSize + navCellSize / 2 };
   }
 
-  function findOpenCell(x, y, radius) {
+  function findOpenCell(x, y, actorRadius, actor) {
     const originX = Math.max(0, Math.min(navColumns - 1, Math.floor(x / navCellSize)));
     const originY = Math.max(0, Math.min(navRows - 1, Math.floor(y / navCellSize)));
     let best = -1;
     let bestDistance = Infinity;
-    for (let radius = 0; radius <= 4; radius++) {
-      for (let oy = -radius; oy <= radius; oy++) {
-        for (let ox = -radius; ox <= radius; ox++) {
-          if (radius && Math.abs(ox) !== radius && Math.abs(oy) !== radius) continue;
+    for (let ring = 0; ring <= 4; ring++) {
+      for (let oy = -ring; oy <= ring; oy++) {
+        for (let ox = -ring; ox <= ring; ox++) {
+          if (ring && Math.abs(ox) !== ring && Math.abs(oy) !== ring) continue;
           const cx = originX + ox;
           const cy = originY + oy;
           if (cx < 0 || cy < 0 || cx >= navColumns || cy >= navRows) continue;
           const index = cy * navColumns + cx;
           const center = cellCenter(index);
-          if (isBlockedAt(center.x, center.y, radius)) continue;
+          if (isBlockedAt(center.x, center.y, actorRadius, actor)) continue;
           const distance = (center.x - x) ** 2 + (center.y - y) ** 2;
           if (distance < bestDistance) {
             best = index;
@@ -914,6 +1010,15 @@
         }
       }
       if (best !== -1) return best;
+    }
+    for (let index = 0; index < navColumns * navRows; index++) {
+      const center = cellCenter(index);
+      if (isBlockedAt(center.x, center.y, actorRadius, actor)) continue;
+      const distance = (center.x - x) ** 2 + (center.y - y) ** 2;
+      if (distance < bestDistance) {
+        best = index;
+        bestDistance = distance;
+      }
     }
     return -1;
   }
@@ -949,17 +1054,21 @@
     return first;
   }
 
-  function planPath(targetX, targetY, startX, startY, radius) {
+  function planPath(targetX, targetY, startX, startY, radius, actor) {
     startX = startX === undefined ? hero.x : startX;
     startY = startY === undefined ? hero.y : startY;
     radius = radius === undefined ? 18 : radius;
-    if (lineIsClear(startX, startY, targetX, targetY, radius)) return [{ x: targetX, y: targetY }];
-    const start = findOpenCell(startX, startY, radius);
-    const goal = findOpenCell(targetX, targetY, radius);
-    if (start < 0 || goal < 0) return [];
+    actor = actor === "guardian" ? actor : "hero";
+    if (lineIsClear(startX, startY, targetX, targetY, radius, actor)) {
+      return { waypoints: [{ x: targetX, y: targetY }], reached: true };
+    }
+    const start = findOpenCell(startX, startY, radius, actor);
+    const goal = findOpenCell(targetX, targetY, radius, actor);
+    if (start < 0 || goal < 0) return { waypoints: [], reached: false };
     if (start === goal) {
       const center = cellCenter(goal);
-      return lineIsClear(startX, startY, targetX, targetY, radius) ? [{ x: targetX, y: targetY }] : [center];
+      const reached = lineIsClear(startX, startY, targetX, targetY, radius, actor);
+      return { waypoints: reached ? [{ x: targetX, y: targetY }] : [center], reached };
     }
 
     const total = navColumns * navRows;
@@ -978,6 +1087,8 @@
     };
     const heap = [];
     pushHeap(heap, { index: start, priority: heuristic(startPoint.x, startPoint.y) });
+    let bestIndex = start;
+    let bestDistance = (startPoint.x - targetX) ** 2 + (startPoint.y - targetY) ** 2;
     const directions = [
       [-1, -1], [0, -1], [1, -1], [-1, 0],
       [1, 0], [-1, 1], [0, 1], [1, 1]
@@ -986,11 +1097,19 @@
     while (heap.length) {
       const current = popHeap(heap).index;
       if (closed[current]) continue;
-      if (current === goal) break;
+      const currentPoint = cellCenter(current);
+      const distanceToTarget = (currentPoint.x - targetX) ** 2 + (currentPoint.y - targetY) ** 2;
+      if (distanceToTarget < bestDistance) {
+        bestIndex = current;
+        bestDistance = distanceToTarget;
+      }
+      if (current === goal) {
+        bestIndex = goal;
+        break;
+      }
       closed[current] = 1;
       const cx = current % navColumns;
       const cy = Math.floor(current / navColumns);
-      const from = cellCenter(current);
 
       for (const [dx, dy] of directions) {
         const nx = cx + dx;
@@ -999,11 +1118,12 @@
         const next = ny * navColumns + nx;
         if (closed[next]) continue;
         const to = cellCenter(next);
-        if (isBlockedAt(to.x, to.y, radius)) continue;
+        if (isBlockedAt(to.x, to.y, radius, actor)) continue;
         if (dx && dy) {
           const sideA = cellCenter(cy * navColumns + nx);
           const sideB = cellCenter(ny * navColumns + cx);
-          if (isBlockedAt(sideA.x, sideA.y, radius) || isBlockedAt(sideB.x, sideB.y, radius)) continue;
+          if (isBlockedAt(sideA.x, sideA.y, radius, actor) ||
+              isBlockedAt(sideB.x, sideB.y, radius, actor)) continue;
         }
         const cost = dx && dy ? Math.SQRT2 : 1;
         const score = scores[current] + cost;
@@ -1014,10 +1134,12 @@
       }
     }
 
-    if (previous[goal] === -1) return [];
+    if (bestIndex === start) return { waypoints: [], reached: false };
+    const reached = bestIndex === goal &&
+      lineIsClear(goalPoint.x, goalPoint.y, targetX, targetY, radius, actor);
     const route = [];
-    for (let current = goal; current !== start; current = previous[current]) {
-      if (current === -1) return [];
+    for (let current = bestIndex; current !== start; current = previous[current]) {
+      if (current === -1) return { waypoints: [], reached: false };
       route.push(current);
     }
     route.reverse();
@@ -1029,7 +1151,7 @@
       let furthest = index;
       for (let candidate = route.length - 1; candidate > index; candidate--) {
         const point = cellCenter(route[candidate]);
-        if (lineIsClear(anchor.x, anchor.y, point.x, point.y, radius)) {
+        if (lineIsClear(anchor.x, anchor.y, point.x, point.y, radius, actor)) {
           furthest = candidate;
           break;
         }
@@ -1040,8 +1162,10 @@
       index = furthest + 1;
     }
     const last = smooth[smooth.length - 1];
-    if (last && lineIsClear(last.x, last.y, targetX, targetY, radius)) smooth.push({ x: targetX, y: targetY });
-    return smooth;
+    if (reached && last && lineIsClear(last.x, last.y, targetX, targetY, radius, actor)) {
+      smooth.push({ x: targetX, y: targetY });
+    }
+    return { waypoints: smooth, reached };
   }
 
   function chooseAction(x, y) {
@@ -1066,9 +1190,10 @@
   function setDestination(x, y) {
     hero.targetX = Math.max(24, Math.min(worldMap.width - 24, x));
     hero.targetY = Math.max(24, Math.min(worldMap.height - 24, y));
-    hero.path = planPath(hero.targetX, hero.targetY);
+    const route = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
+    hero.path = route.waypoints;
     hero.pathIndex = 0;
-    if (!hero.path.length) showMessage("The forest path is blocked");
+    if (!route.reached) showMessage("The way is blocked; stopping at the nearest path");
   }
 
   function pointerWorldPosition(event) {
@@ -1155,7 +1280,8 @@
     const guardianDistance = Math.hypot(guardian.x - hero.x, guardian.y - hero.y);
     const stunnedGuardian = guardianDistance <= flashRange;
     if (stunnedGuardian) {
-      guardian.stunnedUntil = elapsed + 2;
+      guardian.stunnedUntil = elapsed + 3;
+      guardian.contactSince = null;
       guardian.path = [];
       guardian.pathIndex = 0;
     }
@@ -1181,24 +1307,24 @@
       let dx = waypoint.x - hero.x;
       let dy = waypoint.y - hero.y;
       let distance = Math.hypot(dx, dy);
-      const step = Math.min(distance, 155 * delta);
+      const step = Math.min(distance, heroSpeed * delta);
       if (distance > 1) {
         dx = dx / distance * step;
         dy = dy / distance * step;
         let nextX = hero.x + dx;
         let nextY = hero.y + dy;
-        if (!isBlockedAt(nextX, nextY)) {
+        if (!isBlockedAt(nextX, nextY, 18, "hero")) {
           hero.x = nextX;
           hero.y = nextY;
         } else {
           let moved = false;
           nextX = hero.x + dx;
-          if (!isBlockedAt(nextX, hero.y)) {
+          if (!isBlockedAt(nextX, hero.y, 18, "hero")) {
             hero.x = nextX;
             moved = true;
           }
           nextY = hero.y + dy;
-          if (!isBlockedAt(hero.x, nextY)) {
+          if (!isBlockedAt(hero.x, nextY, 18, "hero")) {
             hero.y = nextY;
             moved = true;
           }
@@ -1212,12 +1338,19 @@
       }
       distance = Math.hypot(waypoint.x - hero.x, waypoint.y - hero.y);
       if (distance < 4) {
-        hero.x = waypoint.x;
-        hero.y = waypoint.y;
-        hero.pathIndex++;
-        if (hero.pathIndex >= hero.path.length) {
-          hero.path = [];
+        if (!isBlockedAt(waypoint.x, waypoint.y, 18, "hero")) {
+          hero.x = waypoint.x;
+          hero.y = waypoint.y;
+          hero.pathIndex++;
+          if (hero.pathIndex >= hero.path.length) {
+            hero.path = [];
+            hero.pathIndex = 0;
+          }
+        } else {
+          const route = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
+          hero.path = route.waypoints;
           hero.pathIndex = 0;
+          if (!hero.path.length) actionTarget = null;
         }
       }
     }
@@ -1252,14 +1385,17 @@
   function updateGuardian(delta) {
     if (scene !== "game") return;
     const currentDistance = Math.hypot(hero.x - guardian.x, hero.y - guardian.y);
-    const approach = Math.max(0, Math.min(1, (760 - currentDistance) / 760));
-    guardian.speed = 148 + approach * 46;
+    const approach = Math.max(0, Math.min(1, (1100 - currentDistance) / 1100));
+    guardian.speed = 96 + approach * 44;
 
-    if (guardian.stunnedUntil <= elapsed) {
+    if (guardian.stunnedUntil > elapsed) {
+      guardian.contactSince = null;
+    } else {
       if (currentDistance > 50 &&
           (elapsed >= guardian.nextPathAt ||
             Math.hypot(hero.x - guardian.lastTargetX, hero.y - guardian.lastTargetY) > 90)) {
-        guardian.path = planPath(hero.x, hero.y, guardian.x, guardian.y, guardian.radius);
+        const route = planPath(hero.x, hero.y, guardian.x, guardian.y, guardian.radius, "guardian");
+        guardian.path = route.waypoints;
         guardian.pathIndex = 0;
         guardian.nextPathAt = elapsed + .34;
         guardian.lastTargetX = hero.x;
@@ -1275,12 +1411,12 @@
         if (distance > 1) {
           const moveX = dx / distance * step;
           const moveY = dy / distance * step;
-          if (!isBlockedAt(guardian.x + moveX, guardian.y + moveY, guardian.radius)) {
+          if (!isBlockedAt(guardian.x + moveX, guardian.y + moveY, guardian.radius, "guardian")) {
             guardian.x += moveX;
             guardian.y += moveY;
-          } else if (!isBlockedAt(guardian.x + moveX, guardian.y, guardian.radius)) {
+          } else if (!isBlockedAt(guardian.x + moveX, guardian.y, guardian.radius, "guardian")) {
             guardian.x += moveX;
-          } else if (!isBlockedAt(guardian.x, guardian.y + moveY, guardian.radius)) {
+          } else if (!isBlockedAt(guardian.x, guardian.y + moveY, guardian.radius, "guardian")) {
             guardian.y += moveY;
           } else {
             guardian.path = [];
@@ -1289,26 +1425,36 @@
         }
         if (Math.abs(dx) > .05) guardian.facing = Math.sign(dx);
         if (Math.hypot(waypoint.x - guardian.x, waypoint.y - guardian.y) < 4) {
-          guardian.x = waypoint.x;
-          guardian.y = waypoint.y;
-          guardian.pathIndex++;
-          if (guardian.pathIndex >= guardian.path.length) {
+          if (!isBlockedAt(waypoint.x, waypoint.y, guardian.radius, "guardian")) {
+            guardian.x = waypoint.x;
+            guardian.y = waypoint.y;
+            guardian.pathIndex++;
+            if (guardian.pathIndex >= guardian.path.length) {
+              guardian.path = [];
+              guardian.pathIndex = 0;
+            }
+          } else {
             guardian.path = [];
-            guardian.pathIndex = 0;
+            guardian.nextPathAt = elapsed;
           }
         }
       }
     }
 
     const distance = Math.hypot(hero.x - guardian.x, hero.y - guardian.y);
-    const warning = distance < 680;
+    const warning = distance < 850;
     dangerIndicator.hidden = !warning;
     if (warning) {
-      const close = distance < 310;
+      const close = distance < 340;
       dangerIndicator.classList.toggle("is-close", close);
       dangerText.textContent = close ? "THE SHADOW IS CLOSE" : "THE GUARDIAN IS FOLLOWING";
     }
-    if (guardian.stunnedUntil <= elapsed && distance <= guardian.radius + 25) finishGame();
+    if (guardian.stunnedUntil <= elapsed && distance <= guardian.radius + 25) {
+      if (guardian.contactSince === null) guardian.contactSince = elapsed;
+      else if (elapsed - guardian.contactSince >= 2) finishGame();
+    } else {
+      guardian.contactSince = null;
+    }
   }
 
   function drawGuardian(x, y, time, stunned, facing) {
@@ -1535,6 +1681,7 @@
     guardian.facing = -1;
     guardian.speed = 0;
     guardian.stunnedUntil = 0;
+    guardian.contactSince = null;
     guardian.path = [];
     guardian.pathIndex = 0;
     guardian.nextPathAt = elapsed + .5;
