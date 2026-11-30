@@ -6,7 +6,13 @@
   const titleScreen = document.getElementById("title-screen");
   const gameScreen = document.getElementById("game-screen");
   const modal = document.getElementById("instructions-modal");
-  const hero = { x: 620, y: 565, targetX: 620, targetY: 565, facing: 1 };
+  const worldMap = { width: 4800, height: 3000 };
+  const pathCenterY = x => 1500 + Math.sin(x / 540) * 270 + Math.sin(x / 190) * 45;
+  const hero = {
+    x: 800, y: pathCenterY(800), targetX: 800, targetY: pathCenterY(800),
+    facing: 1, path: [], pathIndex: 0
+  };
+  const camera = { x: 0, y: 0 };
   const lights = Array.from({ length: 44 }, (_, i) => ({
     x: (i * 197 + 83) % 1440,
     y: (i * 127 + 42) % 900,
@@ -20,12 +26,52 @@
     [1100, 695, .8, 1], [1185, 644, .6, 0], [1315, 725, .72, 2],
     [875, 682, .46, 1], [475, 754, .45, 0]
   ];
+  const lanterns = Array.from({ length: 8 }, (_, i) => {
+    const x = 340 + i * 570;
+    return { x, y: pathCenterY(x) + (i % 2 ? 230 : -230), radius: 19, lit: false };
+  });
+  const worldMushrooms = Array.from({ length: 38 }, (_, i) => {
+    const x = 165 + i * 124;
+    return {
+      x,
+      y: pathCenterY(x) + (i % 2 ? 168 : -168) + Math.sin(i * 2.4) * 24,
+      scale: .58 + (i % 4) * .12,
+      variant: i % 3,
+      radius: 20,
+      awakened: false
+    };
+  });
+  const fireflies = Array.from({ length: 128 }, (_, i) => ({
+    x: (i * 397 + 139) % worldMap.width,
+    y: (i * 227 + 71) % worldMap.height,
+    phase: i * 1.71,
+    speed: .5 + (i % 5) * .17,
+    hue: i % 4 === 0 ? 273 : i % 3 === 0 ? 47 : 145,
+    radius: 1.2 + ((i * 7) % 12) / 10
+  }));
+  const forestTrees = [];
+  const worldRocks = [];
+  const solidObstacles = [];
+  const obstacleBuckets = new Map();
+  const guardians = [
+    { x: 1180, y: 1490 }, { x: 2480, y: 550 }, { x: 3460, y: 1950 },
+    { x: 4330, y: 730 }, { x: 2040, y: 2630 }
+  ];
+  const owls = [
+    { x: 1060, y: pathCenterY(1060) - 340 }, { x: 1900, y: 430 }, { x: 3220, y: 2500 },
+    { x: 4180, y: 1740 }
+  ];
   let width = 0;
   let height = 0;
   let scene = "title";
   let lastFrame = 0;
   let elapsed = 0;
   let dpr = 1;
+  let walking = false;
+  let actionTarget = null;
+  let fireflyGlowUntil = 0;
+  let message = "";
+  let messageUntil = 0;
 
   function resize() {
     const bounds = canvas.getBoundingClientRect();
@@ -173,7 +219,7 @@
     ctx.restore();
   }
 
-  function drawMushroom(x, y, scale, variant, time) {
+  function drawMushroom(x, y, scale, variant, time, awakened) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
@@ -181,7 +227,7 @@
       variant === 1 ? ["#9a77c8", "#dec1ff", "172, 119, 234"] :
         ["#c27086", "#ffc2ce", "237, 114, 147"];
     const pulse = .8 + Math.sin(time * 2.3 + x) * .13;
-    glow(0, -21, 49, `rgba(${colors[2]}, ALPHA)`, .2 * pulse);
+    glow(0, -21, 49, `rgba(${colors[2]}, ALPHA)`, (awakened ? .44 : .2) * pulse);
     ctx.fillStyle = "#d1b99a";
     ctx.beginPath();
     ctx.moveTo(-4, -4);
@@ -205,8 +251,8 @@
     ctx.restore();
   }
 
-  function drawLantern(x, y, time) {
-    glow(x, y - 10, 112, "rgba(255, 187, 83, ALPHA)", .2 + Math.sin(time * 2) * .025);
+  function drawLantern(x, y, time, lit) {
+    glow(x, y - 10, 112, "rgba(255, 187, 83, ALPHA)", .2 + (lit ? .2 : 0) + Math.sin(time * 2) * .025);
     ctx.strokeStyle = "#313036";
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -292,6 +338,620 @@
     ctx.fillRect(0, 670, 1440, 230);
   }
 
+  function hash(x, y) {
+    const value = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+    return value - Math.floor(value);
+  }
+
+  function isNearFeatures(x, y, radius) {
+    return lanterns.some(item => Math.hypot(item.x - x, item.y - y) < radius) ||
+      worldMushrooms.some(item => Math.hypot(item.x - x, item.y - y) < radius);
+  }
+
+  function buildWorld() {
+    for (let gx = 0; gx < worldMap.width; gx += 190) {
+      for (let gy = 90; gy < worldMap.height; gy += 205) {
+        const seed = hash(gx, gy);
+        const x = gx + 35 + hash(gx + 4, gy + 11) * 100;
+        const y = gy + hash(gx + 19, gy + 7) * 80;
+        if (Math.abs(y - pathCenterY(x)) < 300 || isNearFeatures(x, y, 145)) continue;
+
+        if (seed > .31) {
+          const scale = .72 + hash(gx + 2, gy + 3) * .78;
+          forestTrees.push({ x, y, scale, hue: Math.floor(seed * 3), radius: 22 * scale });
+          solidObstacles.push({ x, y: y - 10, radius: 22 * scale });
+        } else if (seed < .1) {
+          const radius = 25 + hash(gx + 21, gy + 12) * 24;
+          const rock = { x: x + 24, y: y - 12, radius };
+          worldRocks.push(rock);
+          solidObstacles.push(rock);
+        }
+      }
+      for (const obstacle of solidObstacles) {
+        const reach = obstacle.radius + 18;
+        const left = Math.floor((obstacle.x - reach) / 150);
+        const right = Math.floor((obstacle.x + reach) / 150);
+        const top = Math.floor((obstacle.y - reach) / 150);
+        const bottom = Math.floor((obstacle.y + reach) / 150);
+        for (let by = top; by <= bottom; by++) {
+          for (let bx = left; bx <= right; bx++) {
+            const key = `${bx}:${by}`;
+            if (!obstacleBuckets.has(key)) obstacleBuckets.set(key, []);
+            obstacleBuckets.get(key).push(obstacle);
+          }
+        }
+      }
+    }
+  }
+
+  function drawWorldGround() {
+    const ground = ctx.createLinearGradient(0, 0, 0, worldMap.height);
+    ground.addColorStop(0, "#111b24");
+    ground.addColorStop(.5, "#19231f");
+    ground.addColorStop(1, "#101820");
+    ctx.fillStyle = ground;
+    ctx.fillRect(0, 0, worldMap.width, worldMap.height);
+
+    const moonGlow = ctx.createRadialGradient(2410, 990, 50, 2410, 990, 1350);
+    moonGlow.addColorStop(0, "rgb(96 126 133 / 13%)");
+    moonGlow.addColorStop(.48, "rgb(76 108 99 / 7%)");
+    moonGlow.addColorStop(1, "rgb(56 84 80 / 0%)");
+    ctx.fillStyle = moonGlow;
+    ctx.fillRect(900, 0, 3000, 2600);
+
+    for (let i = 0; i < 210; i++) {
+      const x = (i * 593 + 163) % worldMap.width;
+      const y = (i * 317 + 209) % worldMap.height;
+      const shade = i % 2 ? "rgb(111 124 86 / 4%)" : "rgb(72 101 91 / 5%)";
+      ctx.fillStyle = shade;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 24 + i % 5 * 9, 8 + i % 4 * 3, hash(i, y) * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawWorldPath() {
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    for (let x = 0; x <= worldMap.width; x += 22) {
+      const y = pathCenterY(x);
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = "#10131a";
+    ctx.lineWidth = 264;
+    ctx.stroke();
+    ctx.strokeStyle = "#25252b";
+    ctx.lineWidth = 230;
+    ctx.stroke();
+    const pathLight = ctx.createLinearGradient(0, 0, worldMap.width, worldMap.height);
+    pathLight.addColorStop(0, "rgb(106 94 87 / 18%)");
+    pathLight.addColorStop(.5, "rgb(144 115 83 / 17%)");
+    pathLight.addColorStop(1, "rgb(78 90 83 / 14%)");
+    ctx.strokeStyle = pathLight;
+    ctx.lineWidth = 208;
+    ctx.stroke();
+
+    for (let x = 55, i = 0; x < worldMap.width; x += 78, i++) {
+      const side = i % 2 ? 1 : -1;
+      const offset = side * (28 + hash(x, i) * 66);
+      const y = pathCenterY(x) + offset;
+      const rx = 24 + hash(i, x) * 20;
+      const ry = 9 + hash(x + 7, i + 11) * 8;
+      ctx.fillStyle = i % 3 ? "#35343a" : "#403b3b";
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, Math.sin(i * 3) * .15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgb(188 167 133 / 13%)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = "rgb(212 188 143 / 11%)";
+      ctx.beginPath();
+      ctx.ellipse(x - rx * .18, y - ry * .28, rx * .42, 1.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawAncientTree(item) {
+    const { x, y, scale, hue } = item;
+    const height = 315 * scale;
+    const bark = hue === 0 ? "#1c2827" : hue === 1 ? "#211f30" : "#29232b";
+    const trunk = ctx.createLinearGradient(x - 40 * scale, 0, x + 40 * scale, 0);
+    trunk.addColorStop(0, "#0b1118");
+    trunk.addColorStop(.46, bark);
+    trunk.addColorStop(1, "#111720");
+
+    ctx.fillStyle = "rgb(4 8 12 / 25%)";
+    ctx.beginPath();
+    ctx.ellipse(x, y, 67 * scale, 18 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = trunk;
+    ctx.beginPath();
+    ctx.moveTo(x - 26 * scale, y);
+    ctx.quadraticCurveTo(x - 37 * scale, y - height * .38, x - 19 * scale, y - height);
+    ctx.quadraticCurveTo(x + 2 * scale, y - height * 1.06, x + 17 * scale, y - height * .67);
+    ctx.quadraticCurveTo(x + 34 * scale, y - height * .34, x + 28 * scale, y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = "rgb(126 112 92 / 20%)";
+    ctx.lineWidth = 2 * scale;
+    ctx.beginPath();
+    ctx.moveTo(x - 5 * scale, y - 13 * scale);
+    ctx.bezierCurveTo(x - 13 * scale, y - height * .37, x + 5 * scale, y - height * .64, x + 2 * scale, y - height * .9);
+    ctx.stroke();
+
+    ctx.strokeStyle = trunk;
+    ctx.lineWidth = 11 * scale;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x - 3 * scale, y - height * .62);
+    ctx.quadraticCurveTo(x - 78 * scale, y - height * .78, x - 100 * scale, y - height * .94);
+    ctx.moveTo(x + 7 * scale, y - height * .7);
+    ctx.quadraticCurveTo(x + 69 * scale, y - height * .79, x + 90 * scale, y - height);
+    ctx.stroke();
+
+    const canopy = ["#172a27", "#202336", "#2a2430"][hue];
+    ctx.fillStyle = canopy;
+    for (let i = 0; i < 7; i++) {
+      const dx = (i - 3) * 36 * scale;
+      const dy = -height + Math.abs(i - 3) * 18 * scale;
+      ctx.beginPath();
+      ctx.ellipse(x + dx, y + dy, (57 + i % 3 * 12) * scale, (39 + i % 2 * 10) * scale, dx * .001, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = "rgb(64 99 68 / 68%)";
+    ctx.lineWidth = 2 * scale;
+    ctx.beginPath();
+    ctx.moveTo(x + 11 * scale, y - height * .84);
+    ctx.bezierCurveTo(x + 26 * scale, y - height * .58, x - 15 * scale, y - height * .46, x + 9 * scale, y - height * .29);
+    ctx.stroke();
+    ctx.fillStyle = "#394e3d";
+    ctx.beginPath();
+    ctx.ellipse(x + 9 * scale, y - height * .45, 10 * scale, 4 * scale, .5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawWorldRock(rock) {
+    const { x, y, radius } = rock;
+    ctx.fillStyle = "#20252a";
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius * 1.2, radius * .75, -.12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#36383a";
+    ctx.beginPath();
+    ctx.ellipse(x - radius * .2, y - radius * .25, radius * .7, radius * .5, -.18, Math.PI, Math.PI * 2);
+    ctx.lineTo(x + radius * .75, y + radius * .1);
+    ctx.quadraticCurveTo(x, y + radius * .45, x - radius * .85, y + radius * .05);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgb(183 170 142 / 16%)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - radius * .44, y - radius * .2);
+    ctx.quadraticCurveTo(x - radius * .15, y - radius * .7, x + radius * .22, y - radius * .44);
+    ctx.stroke();
+  }
+
+  function drawOwl(x, y, time) {
+    ctx.save();
+    ctx.translate(x, y + Math.sin(time * 1.1 + x) * 2);
+    ctx.strokeStyle = "#493c34";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-42, 18);
+    ctx.lineTo(42, 18);
+    ctx.stroke();
+    ctx.fillStyle = "#e7e1d3";
+    ctx.beginPath();
+    ctx.moveTo(-17, -8);
+    ctx.lineTo(-24, -31);
+    ctx.lineTo(-7, -21);
+    ctx.quadraticCurveTo(0, -26, 7, -21);
+    ctx.lineTo(24, -31);
+    ctx.lineTo(17, -8);
+    ctx.ellipse(0, 0, 22, 27, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#c6c2bb";
+    ctx.beginPath();
+    ctx.ellipse(-16, 7, 9, 18, -.35, 0, Math.PI * 2);
+    ctx.ellipse(16, 7, 9, 18, .35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#d2aa57";
+    ctx.beginPath();
+    ctx.arc(-8, -5, 8, 0, Math.PI * 2);
+    ctx.arc(8, -5, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#14151b";
+    ctx.beginPath();
+    ctx.arc(-8, -5, 3.4, 0, Math.PI * 2);
+    ctx.arc(8, -5, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#c98e52";
+    ctx.beginPath();
+    ctx.moveTo(-3, 5);
+    ctx.lineTo(3, 5);
+    ctx.lineTo(0, 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#bd985d";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-7, 24);
+    ctx.lineTo(-7, 29);
+    ctx.moveTo(7, 24);
+    ctx.lineTo(7, 29);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawWorldFireflies(time) {
+    for (const light of fireflies) {
+      const x = light.x + Math.sin(time * light.speed + light.phase) * 11;
+      const y = light.y + Math.cos(time * light.speed * .72 + light.phase) * 15;
+      if (x < camera.x - 35 || x > camera.x + 1475 || y < camera.y - 35 || y > camera.y + 935) continue;
+      const pulse = .68 + Math.sin(time * 2 + light.phase) * .28;
+      const bonus = fireflyGlowUntil > time ? .16 : 0;
+      if (light.radius > 1.7 || bonus) {
+        glow(x, y, 24 + light.radius * 5, `hsla(${light.hue}, 77%, 69%, ALPHA)`, (.12 + bonus) * pulse);
+      }
+      ctx.fillStyle = `hsla(${light.hue}, 82%, 83%, ${.36 + pulse * .53})`;
+      ctx.beginPath();
+      ctx.arc(x, y, light.radius * (.85 + pulse * .2), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawGameWorld(time) {
+    ctx.fillStyle = "#0a1018";
+    ctx.fillRect(0, 0, 1440, 900);
+    ctx.save();
+    ctx.translate(-camera.x, -camera.y);
+    drawWorldGround();
+    drawWorldPath();
+
+    for (const guardian of guardians) {
+      if (guardian.x > camera.x - 180 && guardian.x < camera.x + 1620 &&
+          guardian.y > camera.y - 180 && guardian.y < camera.y + 1080) {
+        drawGuardian(guardian.x, guardian.y, time);
+      }
+    }
+    for (const treeItem of forestTrees) {
+      if (treeItem.x > camera.x - 180 && treeItem.x < camera.x + 1620 &&
+          treeItem.y > camera.y - 600 && treeItem.y < camera.y + 980) {
+        drawAncientTree(treeItem);
+      }
+    }
+    for (const rock of worldRocks) {
+      if (rock.x > camera.x - 80 && rock.x < camera.x + 1520 &&
+          rock.y > camera.y - 80 && rock.y < camera.y + 980) drawWorldRock(rock);
+    }
+    for (const lantern of lanterns) {
+      if (lantern.x > camera.x - 150 && lantern.x < camera.x + 1590 &&
+          lantern.y > camera.y - 150 && lantern.y < camera.y + 1050) {
+        drawLantern(lantern.x, lantern.y, time, lantern.lit);
+      }
+    }
+    for (const mushroom of worldMushrooms) {
+      if (mushroom.x > camera.x - 80 && mushroom.x < camera.x + 1520 &&
+          mushroom.y > camera.y - 80 && mushroom.y < camera.y + 980) {
+        drawMushroom(mushroom.x, mushroom.y, mushroom.scale, mushroom.variant, time, mushroom.awakened);
+      }
+    }
+    for (const owl of owls) {
+      if (owl.x > camera.x - 80 && owl.x < camera.x + 1520 &&
+          owl.y > camera.y - 100 && owl.y < camera.y + 980) drawOwl(owl.x, owl.y, time);
+    }
+    drawWorldFireflies(time);
+    drawHero(hero.x, hero.y, time, hero.facing, walking, true);
+    ctx.restore();
+
+    if (message && time < messageUntil) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (messageUntil - time) * 1.8);
+      roundedRect(1440 / 2 - 150, 766, 300, 43, 8);
+      ctx.fillStyle = "rgb(10 13 24 / 78%)";
+      ctx.fill();
+      ctx.strokeStyle = "rgb(221 190 122 / 30%)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = "#e8d7af";
+      ctx.font = "500 12px 'DM Sans', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(message, 720, 788);
+      ctx.restore();
+    }
+  }
+
+  const navCellSize = 75;
+  const navColumns = Math.ceil(worldMap.width / navCellSize);
+  const navRows = Math.ceil(worldMap.height / navCellSize);
+
+  function isBlockedAt(x, y) {
+    const radius = 18;
+    if (x < radius || y < radius || x > worldMap.width - radius || y > worldMap.height - radius) return true;
+    const nearby = obstacleBuckets.get(`${Math.floor(x / 150)}:${Math.floor(y / 150)}`) || [];
+    for (const obstacle of nearby) {
+      const combinedRadius = obstacle.radius + radius;
+      const dx = x - obstacle.x;
+      const dy = y - obstacle.y;
+      if (dx * dx + dy * dy < combinedRadius * combinedRadius) return true;
+    }
+    return false;
+  }
+
+  function lineIsClear(x1, y1, x2, y2) {
+    const distance = Math.hypot(x2 - x1, y2 - y1);
+    const steps = Math.ceil(distance / 18);
+    for (let step = 1; step <= steps; step++) {
+      const progress = step / steps;
+      if (isBlockedAt(x1 + (x2 - x1) * progress, y1 + (y2 - y1) * progress)) return false;
+    }
+    return true;
+  }
+
+  function cellCenter(index) {
+    const x = index % navColumns;
+    const y = Math.floor(index / navColumns);
+    return { x: x * navCellSize + navCellSize / 2, y: y * navCellSize + navCellSize / 2 };
+  }
+
+  function findOpenCell(x, y) {
+    const originX = Math.max(0, Math.min(navColumns - 1, Math.floor(x / navCellSize)));
+    const originY = Math.max(0, Math.min(navRows - 1, Math.floor(y / navCellSize)));
+    let best = -1;
+    let bestDistance = Infinity;
+    for (let radius = 0; radius <= 4; radius++) {
+      for (let oy = -radius; oy <= radius; oy++) {
+        for (let ox = -radius; ox <= radius; ox++) {
+          if (radius && Math.abs(ox) !== radius && Math.abs(oy) !== radius) continue;
+          const cx = originX + ox;
+          const cy = originY + oy;
+          if (cx < 0 || cy < 0 || cx >= navColumns || cy >= navRows) continue;
+          const index = cy * navColumns + cx;
+          const center = cellCenter(index);
+          if (isBlockedAt(center.x, center.y)) continue;
+          const distance = (center.x - x) ** 2 + (center.y - y) ** 2;
+          if (distance < bestDistance) {
+            best = index;
+            bestDistance = distance;
+          }
+        }
+      }
+      if (best !== -1) return best;
+    }
+    return -1;
+  }
+
+  function pushHeap(heap, item) {
+    heap.push(item);
+    let index = heap.length - 1;
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      if (heap[parent].priority <= item.priority) break;
+      heap[index] = heap[parent];
+      index = parent;
+    }
+    heap[index] = item;
+  }
+
+  function popHeap(heap) {
+    const first = heap[0];
+    const last = heap.pop();
+    if (heap.length) {
+      let index = 0;
+      while (true) {
+        const left = index * 2 + 1;
+        const right = left + 1;
+        if (left >= heap.length) break;
+        const child = right < heap.length && heap[right].priority < heap[left].priority ? right : left;
+        if (heap[child].priority >= last.priority) break;
+        heap[index] = heap[child];
+        index = child;
+      }
+      heap[index] = last;
+    }
+    return first;
+  }
+
+  function planPath(targetX, targetY) {
+    if (lineIsClear(hero.x, hero.y, targetX, targetY)) return [{ x: targetX, y: targetY }];
+    const start = findOpenCell(hero.x, hero.y);
+    const goal = findOpenCell(targetX, targetY);
+    if (start < 0 || goal < 0) return [];
+    if (start === goal) {
+      const center = cellCenter(goal);
+      return lineIsClear(hero.x, hero.y, targetX, targetY) ? [{ x: targetX, y: targetY }] : [center];
+    }
+
+    const total = navColumns * navRows;
+    const scores = new Float64Array(total);
+    scores.fill(Infinity);
+    scores[start] = 0;
+    const previous = new Int32Array(total);
+    previous.fill(-1);
+    const closed = new Uint8Array(total);
+    const startPoint = cellCenter(start);
+    const goalPoint = cellCenter(goal);
+    const heuristic = (x, y) => {
+      const dx = Math.abs(x - goalPoint.x) / navCellSize;
+      const dy = Math.abs(y - goalPoint.y) / navCellSize;
+      return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
+    };
+    const heap = [];
+    pushHeap(heap, { index: start, priority: heuristic(startPoint.x, startPoint.y) });
+    const directions = [
+      [-1, -1], [0, -1], [1, -1], [-1, 0],
+      [1, 0], [-1, 1], [0, 1], [1, 1]
+    ];
+
+    while (heap.length) {
+      const current = popHeap(heap).index;
+      if (closed[current]) continue;
+      if (current === goal) break;
+      closed[current] = 1;
+      const cx = current % navColumns;
+      const cy = Math.floor(current / navColumns);
+      const from = cellCenter(current);
+
+      for (const [dx, dy] of directions) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= navColumns || ny >= navRows) continue;
+        const next = ny * navColumns + nx;
+        if (closed[next]) continue;
+        const to = cellCenter(next);
+        if (isBlockedAt(to.x, to.y)) continue;
+        if (dx && dy) {
+          const sideA = cellCenter(cy * navColumns + nx);
+          const sideB = cellCenter(ny * navColumns + cx);
+          if (isBlockedAt(sideA.x, sideA.y) || isBlockedAt(sideB.x, sideB.y)) continue;
+        }
+        const cost = dx && dy ? Math.SQRT2 : 1;
+        const score = scores[current] + cost;
+        if (score >= scores[next]) continue;
+        scores[next] = score;
+        previous[next] = current;
+        pushHeap(heap, { index: next, priority: score + heuristic(to.x, to.y) });
+      }
+    }
+
+    if (previous[goal] === -1) return [];
+    const route = [];
+    for (let current = goal; current !== start; current = previous[current]) {
+      if (current === -1) return [];
+      route.push(current);
+    }
+    route.reverse();
+
+    const smooth = [];
+    let anchor = hero;
+    let index = 0;
+    while (index < route.length) {
+      let furthest = index;
+      for (let candidate = route.length - 1; candidate > index; candidate--) {
+        const point = cellCenter(route[candidate]);
+        if (lineIsClear(anchor.x, anchor.y, point.x, point.y)) {
+          furthest = candidate;
+          break;
+        }
+      }
+      const point = cellCenter(route[furthest]);
+      smooth.push(point);
+      anchor = point;
+      index = furthest + 1;
+    }
+    const last = smooth[smooth.length - 1];
+    if (last && lineIsClear(last.x, last.y, targetX, targetY)) smooth.push({ x: targetX, y: targetY });
+    return smooth;
+  }
+
+  function chooseAction(x, y) {
+    let nearest = null;
+    const consider = (item, kind, range, threshold) => {
+      const distance = Math.hypot(item.x - x, item.y - y);
+      if (distance <= threshold && (!nearest || distance < nearest.distance)) {
+        nearest = { item, kind, range, distance };
+      }
+    };
+    lanterns.forEach(item => consider(item, "lantern", 72, 76));
+    worldMushrooms.forEach(item => consider(item, "mushroom", 46, 48));
+    fireflies.forEach(item => consider(item, "firefly", 74, 108));
+    return nearest;
+  }
+
+  function showMessage(text) {
+    message = text;
+    messageUntil = elapsed + 2.8;
+  }
+
+  function setDestination(x, y) {
+    hero.targetX = Math.max(24, Math.min(worldMap.width - 24, x));
+    hero.targetY = Math.max(24, Math.min(worldMap.height - 24, y));
+    hero.path = planPath(hero.targetX, hero.targetY);
+    hero.pathIndex = 0;
+    if (!hero.path.length) showMessage("The forest path is blocked");
+  }
+
+  function activateAction() {
+    if (!actionTarget) return;
+    if (actionTarget.kind === "lantern") {
+      actionTarget.item.lit = true;
+      showMessage("A lantern answers your touch");
+    } else if (actionTarget.kind === "mushroom") {
+      actionTarget.item.awakened = true;
+      showMessage("The mooncap blooms brighter");
+    } else {
+      fireflyGlowUntil = elapsed + 5;
+      showMessage("The fireflies gather around Elara");
+    }
+    actionTarget = null;
+  }
+
+  function updateGame(delta) {
+    walking = false;
+    const waypoint = hero.path[hero.pathIndex];
+    if (waypoint) {
+      let dx = waypoint.x - hero.x;
+      let dy = waypoint.y - hero.y;
+      let distance = Math.hypot(dx, dy);
+      const step = Math.min(distance, 155 * delta);
+      if (distance > 1) {
+        dx = dx / distance * step;
+        dy = dy / distance * step;
+        let nextX = hero.x + dx;
+        let nextY = hero.y + dy;
+        if (!isBlockedAt(nextX, nextY)) {
+          hero.x = nextX;
+          hero.y = nextY;
+        } else {
+          let moved = false;
+          nextX = hero.x + dx;
+          if (!isBlockedAt(nextX, hero.y)) {
+            hero.x = nextX;
+            moved = true;
+          }
+          nextY = hero.y + dy;
+          if (!isBlockedAt(hero.x, nextY)) {
+            hero.y = nextY;
+            moved = true;
+          }
+          if (!moved) {
+            hero.path = [];
+            actionTarget = null;
+          }
+        }
+        if (Math.abs(dx) > .05) hero.facing = Math.sign(dx);
+        walking = true;
+      }
+      distance = Math.hypot(waypoint.x - hero.x, waypoint.y - hero.y);
+      if (distance < 4) {
+        hero.x = waypoint.x;
+        hero.y = waypoint.y;
+        hero.pathIndex++;
+        if (hero.pathIndex >= hero.path.length) {
+          hero.path = [];
+          hero.pathIndex = 0;
+        }
+      }
+    }
+
+    if (actionTarget && Math.hypot(actionTarget.item.x - hero.x, actionTarget.item.y - hero.y) <= actionTarget.range) {
+      activateAction();
+    }
+
+    const cameraX = Math.max(0, Math.min(worldMap.width - 1440, hero.x - 720));
+    const cameraY = Math.max(0, Math.min(worldMap.height - 900, hero.y - 450));
+    const smoothing = 1 - Math.exp(-7 * delta);
+    camera.x += (cameraX - camera.x) * smoothing;
+    camera.y += (cameraY - camera.y) * smoothing;
+  }
+
   function drawGuardian(x, y, time) {
     ctx.save();
     ctx.translate(x, y + Math.sin(time * 1.2) * 6);
@@ -330,9 +990,14 @@
     ctx.restore();
   }
 
-  function drawHero(x, y, time, facing) {
+  function drawHero(x, y, time, facing, isWalking, animated) {
     ctx.save();
-    ctx.translate(x, y + Math.sin(time * 2.6) * 2);
+    const bob = animated
+      ? isWalking ? Math.abs(Math.sin(time * 10)) * 2.1 : Math.sin(time * 1.6) * 1.2
+      : Math.sin(time * 2.6) * 2;
+    const stride = animated && isWalking ? Math.sin(time * 10) * 5 : 0;
+    const capeSway = animated ? Math.sin(time * (isWalking ? 10 : 1.4)) * (isWalking ? 4 : 1.5) : 0;
+    ctx.translate(x, y + bob);
     ctx.scale(facing, 1);
     ctx.fillStyle = "rgb(5 7 11 / 36%)";
     ctx.beginPath();
@@ -344,8 +1009,8 @@
     ctx.beginPath();
     ctx.moveTo(-10, -8);
     ctx.quadraticCurveTo(-36, 1, -39, 43);
-    ctx.quadraticCurveTo(-15, 37, 1, 43);
-    ctx.quadraticCurveTo(18, 35, 35, 42);
+    ctx.quadraticCurveTo(-15, 37, 1 + capeSway * .35, 43);
+    ctx.quadraticCurveTo(18, 35, 35 + capeSway, 42);
     ctx.quadraticCurveTo(27, 7, 10, -10);
     ctx.closePath();
     ctx.fill();
@@ -356,20 +1021,35 @@
     ctx.quadraticCurveTo(-22, 19, -22, 38);
     ctx.stroke();
 
-    ctx.fillStyle = "#c5a178";
-    ctx.beginPath();
-    ctx.moveTo(-10, 30);
-    ctx.lineTo(-8, 45);
-    ctx.lineTo(-1, 45);
-    ctx.lineTo(0, 30);
-    ctx.moveTo(7, 30);
-    ctx.lineTo(9, 45);
-    ctx.lineTo(16, 45);
-    ctx.lineTo(16, 30);
-    ctx.fill();
-    ctx.fillStyle = "#252438";
-    ctx.fillRect(-10, 42, 11, 5);
-    ctx.fillRect(8, 42, 11, 5);
+    if (!animated) {
+      ctx.fillStyle = "#c5a178";
+      ctx.beginPath();
+      ctx.moveTo(-10, 30);
+      ctx.lineTo(-8, 45);
+      ctx.lineTo(-1, 45);
+      ctx.lineTo(0, 30);
+      ctx.moveTo(7, 30);
+      ctx.lineTo(9, 45);
+      ctx.lineTo(16, 45);
+      ctx.lineTo(16, 30);
+      ctx.fill();
+      ctx.fillStyle = "#252438";
+      ctx.fillRect(-10, 42, 11, 5);
+      ctx.fillRect(8, 42, 11, 5);
+    } else {
+      ctx.strokeStyle = "#c5a178";
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-6, 28);
+      ctx.lineTo(-7 + stride, 42);
+      ctx.moveTo(10, 28);
+      ctx.lineTo(10 - stride, 42);
+      ctx.stroke();
+      ctx.fillStyle = "#252438";
+      ctx.fillRect(-12 + stride, 41, 12, 5);
+      ctx.fillRect(5 - stride, 41, 12, 5);
+    }
 
     ctx.fillStyle = "#e7d5b8";
     ctx.beginPath();
@@ -423,7 +1103,7 @@
     ctx.moveTo(-14, -1);
     ctx.lineTo(-22, 11);
     ctx.moveTo(12, -2);
-    ctx.lineTo(22, 7);
+    ctx.lineTo(22, 7 + (animated && isWalking ? Math.sin(time * 10 + Math.PI) * 2 : 0));
     ctx.stroke();
     const flashX = 25;
     const flashY = 3 + Math.sin(time * 3) * 2;
@@ -443,28 +1123,17 @@
     const delta = Math.min((timestamp - lastFrame) / 1000 || 0, .04);
     lastFrame = timestamp;
     elapsed += delta;
-    if (scene === "game") {
-      const dx = hero.targetX - hero.x;
-      const dy = hero.targetY - hero.y;
-      const distance = Math.hypot(dx, dy);
-      if (distance > 2) {
-        const step = Math.min(distance, delta * 185);
-        hero.x += dx / distance * step;
-        hero.y += dy / distance * step;
-        if (Math.abs(dx) > 2) hero.facing = Math.sign(dx);
-      }
-    }
-
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     ctx.save();
     ctx.scale(width / 1440, height / 900);
-    drawEnvironment(elapsed);
-    drawGuardian(1010, 516, elapsed);
     if (scene === "title") {
+      drawEnvironment(elapsed);
+      drawGuardian(1010, 516, elapsed);
       drawHero(692 + Math.sin(elapsed * .7) * 5, 610, elapsed, 1);
     } else {
-      drawHero(hero.x, hero.y, elapsed, hero.facing);
+      updateGame(delta);
+      drawGameWorld(elapsed);
     }
     ctx.restore();
     window.requestAnimationFrame(render);
@@ -475,17 +1144,23 @@
     titleScreen.hidden = true;
     modal.hidden = true;
     gameScreen.hidden = false;
-    hero.x = 620;
-    hero.y = 565;
-    hero.targetX = 620;
-    hero.targetY = 565;
+    hero.x = 800;
+    hero.y = pathCenterY(800);
+    hero.targetX = hero.x;
+    hero.targetY = hero.y;
+    hero.path = [];
+    hero.pathIndex = 0;
+    camera.x = Math.max(0, hero.x - 720);
+    camera.y = Math.max(0, hero.y - 450);
+    actionTarget = null;
+    walking = false;
   }
 
   function returnToTitle() {
     scene = "title";
     gameScreen.hidden = true;
     titleScreen.hidden = false;
-  }
+  } 
 
   document.getElementById("play-button").addEventListener("click", enterGame);
   document.getElementById("modal-play-button").addEventListener("click", enterGame);
@@ -507,14 +1182,28 @@
       document.getElementById("instructions-button").focus();
     }
   });
-  canvas.addEventListener("click", event => {
-    if (scene !== "game") return;
+  document.addEventListener("click", event => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (scene !== "game" || !target || target.closest("button, .game-hint, .game-location, .game-topbar")) return;
     const bounds = canvas.getBoundingClientRect();
-    hero.targetX = (event.clientX - bounds.left) / bounds.width * 1440;
-    hero.targetY = (event.clientY - bounds.top) / bounds.height * 900;
-    hero.targetX = Math.max(100, Math.min(1340, hero.targetX));
-    hero.targetY = Math.max(225, Math.min(825, hero.targetY));
+    if (!bounds.width || !bounds.height) return;
+    const worldX = camera.x + (event.clientX - bounds.left) / bounds.width * 1440;
+    const worldY = camera.y + (event.clientY - bounds.top) / bounds.height * 900;
+    const selected = chooseAction(worldX, worldY);
+    actionTarget = selected ? { item: selected.item, kind: selected.kind, range: selected.range } : null;
+
+    if (selected) {
+      const dx = selected.item.x - hero.x;
+      const dy = selected.item.y - hero.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const approach = Math.max(0, selected.range - 8);
+      setDestination(selected.item.x - dx / distance * approach, selected.item.y - dy / distance * approach);
+      if (!hero.path.length) actionTarget = null;
+    } else {
+      setDestination(worldX, worldY);
+    }
   });
+  buildWorld();
   window.addEventListener("resize", resize);
   resize();
   window.requestAnimationFrame(render);
