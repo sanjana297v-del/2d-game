@@ -15,6 +15,15 @@
   const runButton = document.getElementById("run-button");
   const flashStatus = document.getElementById("flash-status");
   const flashMeterFill = document.getElementById("flash-meter-fill");
+  const objectiveText = document.getElementById("objective-text");
+  const checkpointProgress = document.getElementById("checkpoint-progress");
+  const activeNodeName = document.getElementById("active-node-name");
+  const activeNodeStatus = document.getElementById("active-node-status");
+  const nodeStatusPip = document.getElementById("node-status-pip");
+  const prismCountLabel = document.getElementById("prism-count");
+  const staminaLabel = document.getElementById("stamina-label");
+  const staminaFill = document.getElementById("stamina-fill");
+  const staminaTrack = document.getElementById("stamina-track");
   const worldMap = { width: 4800, height: 3000 };
   const pathCenterY = x => 1500 + Math.sin(x / 540) * 270 + Math.sin(x / 190) * 45;
   const walkableHalfWidth = 280;
@@ -72,10 +81,6 @@
   const worldRocks = [];
   const solidObstacles = [];
   const obstacleBuckets = new Map();
-  const guardians = [
-    { x: 2480, y: 550 }, { x: 3460, y: 1950 },
-    { x: 4330, y: 730 }, { x: 2040, y: 2630 }
-  ];
   const owls = [
     { x: 1060, y: pathCenterY(1060) - 340 }, { x: 1900, y: 430 }, { x: 3220, y: 2500 },
     { x: 4180, y: 1740 }
@@ -89,10 +94,60 @@
     radius: 48,
     teeth: 12,
     angle: i * .31,
-    speed: (i % 2 ? -1 : 1) * (.42 + i * .045),
+    speed: (i % 2 ? -1 : 1) * (1.55 + i * .12),
+    gateHalfWidth: 42,
+    gapOffset: i % 2 ? -132 : 132,
+    gapHalfWidth: 72,
     frozenUntil: 0,
     safeUntilLeave: false
   }));
+  const pigmentNodes = gears.map((gear, index) => {
+    const side = index % 2 ? -1 : 1;
+    const x = gear.x - 112;
+    return {
+      id: `vine-node-${index + 1}`,
+      name: ["Amber", "Violet", "Jade", "Rose", "Moonstone"][index],
+      x,
+      y: pathCenterY(x) + side * 198,
+      gearIndex: index,
+      accent: ["#ffd16a", "#b993ff", "#63e2c0", "#ff8fb7", "#92d9ff"][index],
+      glow: [
+        "rgba(255, 195, 72, ALPHA)",
+        "rgba(172, 119, 255, ALPHA)",
+        "rgba(66, 221, 175, ALPHA)",
+        "rgba(255, 105, 163, ALPHA)",
+        "rgba(103, 194, 255, ALPHA)"
+      ][index],
+      cycle: 7.2,
+      windowDuration: 1.75,
+      phaseOffset: (index * 2.03) % 7.2,
+      successUntil: 0,
+      errorUntil: 0
+    };
+  });
+  const prisms = gears.flatMap((gear, index) => [-1, 1].map((side, sideIndex) => {
+    const x = gear.x + (sideIndex ? 188 : -188);
+    return {
+      id: `prism-${index * 2 + sideIndex + 1}`,
+      x,
+      y: pathCenterY(x) + side * 188,
+      radius: 22,
+      hue: (index * 61 + sideIndex * 119 + 35) % 360,
+      collected: false,
+      collectedAt: 0
+    };
+  }));
+  const checkpoints = [1450, 2450, 3450, 4550].map((x, index) => ({
+    id: `checkpoint-${index + 1}`,
+    x,
+    y: pathCenterY(x),
+    reached: false
+  }));
+  const moonGate = { x: 4700, y: pathCenterY(4700) };
+  const sessionProgressKey = "chromatic-jungle-level-1-progress";
+  const maxStamina = 100;
+  const staminaDrainRate = 24;
+  const staminaRecoveryRate = 16;
   let width = 0;
   let height = 0;
   let scene = "title";
@@ -102,6 +157,8 @@
   let walking = false;
   let running = false;
   let movementMode = "walk";
+  let stamina = maxStamina;
+  let gateReached = false;
   let actionTarget = null;
   let fireflyGlowUntil = 0;
   let flashReadyAt = 0;
@@ -110,6 +167,16 @@
   let flashMeterWidth = "";
   let message = "";
   let messageUntil = 0;
+  let collectedPrismCount = 0;
+  let prismEffects = [];
+  let rewardBurstUntil = 0;
+  let lastObjectiveLabel = "";
+  let lastCheckpointLabel = "";
+  let lastNodeLabel = "";
+  let lastNodeStatus = "";
+  let lastPrismLabel = "";
+  let lastStaminaLabel = "";
+  let audioContext = null;
   let dragPointerId = null;
   let dragStartX = 0;
   let dragStartY = 0;
@@ -760,6 +827,274 @@
     }
   }
 
+  function isNodeWindowOpen(node, time) {
+    const phase = ((time + node.phaseOffset) % node.cycle + node.cycle) % node.cycle;
+    return phase < node.windowDuration;
+  }
+
+  function drawCrossingGate(gear, time) {
+    const frozen = gear.frozenUntil > time;
+    const centerY = pathCenterY(gear.x);
+    const gapY = centerY + gear.gapOffset;
+    const gapTop = gapY - gear.gapHalfWidth;
+    const gapBottom = gapY + gear.gapHalfWidth;
+    const top = centerY - walkableHalfWidth + 18;
+    const bottom = centerY + walkableHalfWidth - 18;
+    ctx.save();
+    ctx.strokeStyle = frozen ? "rgb(119 225 176 / 42%)" : "rgb(225 101 112 / 44%)";
+    ctx.lineWidth = 5;
+    ctx.setLineDash(frozen ? [8, 12] : [5, 9]);
+    ctx.beginPath();
+    ctx.moveTo(gear.x, top);
+    ctx.lineTo(gear.x, gapTop);
+    ctx.moveTo(gear.x, gapBottom);
+    ctx.lineTo(gear.x, bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = frozen ? "rgb(153 255 198 / 88%)" : "rgb(246 198 117 / 84%)";
+    ctx.lineWidth = frozen ? 3 : 2;
+    ctx.beginPath();
+    ctx.moveTo(gear.x - 13, gapTop);
+    ctx.lineTo(gear.x + 13, gapTop);
+    ctx.moveTo(gear.x - 13, gapBottom);
+    ctx.lineTo(gear.x + 13, gapBottom);
+    ctx.stroke();
+    glow(gear.x, gapY, frozen ? 48 : 25,
+      frozen ? "rgba(110, 255, 182, ALPHA)" : "rgba(245, 196, 111, ALPHA)",
+      frozen ? .23 : .08);
+    ctx.restore();
+  }
+
+  function drawPigmentNode(node, time) {
+    const gear = gears[node.gearIndex];
+    const windowOpen = isNodeWindowOpen(node, time);
+    const successful = node.successUntil > time || gear.frozenUntil > time;
+    const error = node.errorUntil > time;
+    const pulse = .76 + Math.sin(time * 4.2 + node.gearIndex) * .2;
+    ctx.save();
+    ctx.translate(node.x, node.y + Math.sin(time * 1.6 + node.gearIndex) * 3);
+    ctx.strokeStyle = "rgb(80 139 83 / 78%)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-26, 13);
+    ctx.bezierCurveTo(-8, -8, 8, 22, 28, -13);
+    ctx.stroke();
+    ctx.strokeStyle = "rgb(123 169 99 / 62%)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(-10, -5, 10, 4, -.48, 0, Math.PI * 2);
+    ctx.ellipse(13, 7, 9, 3.5, .5, 0, Math.PI * 2);
+    ctx.stroke();
+    glow(0, 0, successful ? 74 : 52, error
+      ? "rgba(255, 90, 104, ALPHA)"
+      : successful ? "rgba(184, 255, 218, ALPHA)" : node.glow, (successful ? .48 : .25) * pulse);
+    ctx.strokeStyle = successful ? "rgb(190 255 215 / 88%)" :
+      error ? "rgb(255 122 131 / 88%)" : windowOpen ? node.accent : "rgb(203 199 214 / 46%)";
+    ctx.lineWidth = windowOpen || successful ? 2.5 : 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 20 + Math.sin(time * 2 + node.gearIndex) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.rotate(Math.PI / 4 + time * .24);
+    const crystal = ctx.createLinearGradient(-9, -12, 9, 12);
+    crystal.addColorStop(0, "#fff5d5");
+    crystal.addColorStop(.38, error ? "#ff8c95" : node.accent);
+    crystal.addColorStop(1, "#382d50");
+    ctx.fillStyle = crystal;
+    ctx.beginPath();
+    ctx.moveTo(0, -13);
+    ctx.lineTo(9, -4);
+    ctx.lineTo(7, 8);
+    ctx.lineTo(0, 13);
+    ctx.lineTo(-7, 8);
+    ctx.lineTo(-9, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgb(255 247 224 / 78%)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawStroboscopeNetwork(time) {
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let index = 0; index < pigmentNodes.length; index++) {
+      const node = pigmentNodes[index];
+      const gear = gears[node.gearIndex];
+      ctx.strokeStyle = "rgb(49 99 68 / 52%)";
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(node.x, node.y);
+      ctx.bezierCurveTo(node.x + 38, node.y * .72 + gear.y * .28,
+        gear.x - 72, node.y * .28 + gear.y * .72, gear.x, gear.y);
+      ctx.stroke();
+      ctx.strokeStyle = node.accent + "75";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(node.x, node.y);
+      ctx.bezierCurveTo(node.x + 38, node.y * .72 + gear.y * .28,
+        gear.x - 72, node.y * .28 + gear.y * .72, gear.x, gear.y);
+      ctx.stroke();
+      if (index < pigmentNodes.length - 1) {
+        const next = pigmentNodes[index + 1];
+        const middleX = (node.x + next.x) / 2;
+        const middleY = (node.y + next.y) / 2;
+        ctx.strokeStyle = "rgb(48 112 74 / 32%)";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(node.x, node.y);
+        ctx.bezierCurveTo(middleX, node.y + 110, middleX, next.y - 110, next.x, next.y);
+        ctx.stroke();
+      }
+      if (node.x > camera.x - 120 && node.x < camera.x + 1560 &&
+          node.y > camera.y - 140 && node.y < camera.y + 1040) {
+        drawPigmentNode(node, time);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawPrism(prism, time) {
+    if (prism.collected) {
+      const progress = (time - prism.collectedAt) / .85;
+      if (progress >= 0 && progress < 1) {
+        ctx.save();
+        ctx.globalAlpha = 1 - progress;
+        glow(prism.x, prism.y - progress * 45, 50 * (1 - progress),
+          `hsla(${prism.hue}, 90%, 72%, ALPHA)`, .34 * (1 - progress));
+        ctx.strokeStyle = `hsla(${prism.hue}, 95%, 80%, ${.8 * (1 - progress)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(prism.x, prism.y - progress * 45, 10 + progress * 34, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
+    const bob = Math.sin(time * 2.7 + prism.x) * 5;
+    const color = `hsla(${prism.hue}, 88%, 70%, ALPHA)`;
+    glow(prism.x, prism.y + bob, 42, color, .3);
+    ctx.save();
+    ctx.translate(prism.x, prism.y + bob);
+    ctx.rotate(Math.sin(time * .8 + prism.x) * .13);
+    ctx.beginPath();
+    ctx.moveTo(0, -20);
+    ctx.lineTo(13, -5);
+    ctx.lineTo(8, 16);
+    ctx.lineTo(0, 21);
+    ctx.lineTo(-8, 16);
+    ctx.lineTo(-13, -5);
+    ctx.closePath();
+    const crystal = ctx.createLinearGradient(-13, -18, 12, 17);
+    crystal.addColorStop(0, "#fff7da");
+    crystal.addColorStop(.36, `hsl(${prism.hue}, 92%, 73%)`);
+    crystal.addColorStop(.72, `hsl(${(prism.hue + 55) % 360}, 80%, 52%)`);
+    crystal.addColorStop(1, "#392c5d");
+    ctx.fillStyle = crystal;
+    ctx.fill();
+    ctx.strokeStyle = "rgb(255 249 228 / 85%)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "rgb(255 255 255 / 54%)";
+    ctx.beginPath();
+    ctx.moveTo(-2, -13);
+    ctx.lineTo(3, -5);
+    ctx.lineTo(1, 8);
+    ctx.lineTo(-5, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPrismEffects() {
+    for (const particle of prismEffects) {
+      if (particle.life <= 0) continue;
+      const alpha = particle.life / particle.maxLife;
+      ctx.fillStyle = `hsla(${particle.hue}, 95%, 78%, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(particle.x, particle.y, particle.size * alpha, 0, Math.PI * 2);
+      ctx.fill();
+      if (particle.size > 2.5) {
+        glow(particle.x, particle.y, 13 * alpha,
+          `hsla(${particle.hue}, 95%, 75%, ALPHA)`, .2 * alpha);
+      }
+    }
+  }
+
+  function drawCheckpoint(checkpoint, time) {
+    const active = !checkpoint.reached;
+    const pulse = .6 + Math.sin(time * 2.2 + checkpoint.x) * .2;
+    glow(checkpoint.x, checkpoint.y, active ? 55 : 36,
+      active ? "rgba(211, 176, 113, ALPHA)" : "rgba(117, 207, 165, ALPHA)",
+      (active ? .12 : .18) * pulse);
+    ctx.strokeStyle = active ? "rgb(223 191 132 / 50%)" : "rgb(151 235 191 / 65%)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(checkpoint.x, checkpoint.y, active ? 25 : 19, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = active ? "#b8945f" : "#7bd6a7";
+    ctx.beginPath();
+    ctx.arc(checkpoint.x, checkpoint.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawMoonGate(time) {
+    const glowStrength = gateReached ? .34 : .16;
+    glow(moonGate.x, moonGate.y - 54, 118, "rgba(227, 194, 128, ALPHA)", glowStrength);
+    ctx.save();
+    ctx.strokeStyle = gateReached ? "#e9d39b" : "#877452";
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.moveTo(moonGate.x - 72, moonGate.y + 42);
+    ctx.lineTo(moonGate.x - 72, moonGate.y - 35);
+    ctx.quadraticCurveTo(moonGate.x, moonGate.y - 137, moonGate.x + 72, moonGate.y - 35);
+    ctx.lineTo(moonGate.x + 72, moonGate.y + 42);
+    ctx.stroke();
+    ctx.strokeStyle = gateReached ? "rgb(255 235 180 / 78%)" : "rgb(189 157 100 / 42%)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(moonGate.x - 52, moonGate.y + 32);
+    ctx.lineTo(moonGate.x - 52, moonGate.y - 31);
+    ctx.quadraticCurveTo(moonGate.x, moonGate.y - 102, moonGate.x + 52, moonGate.y - 31);
+    ctx.lineTo(moonGate.x + 52, moonGate.y + 32);
+    ctx.stroke();
+    for (let rune = 0; rune < 3; rune++) {
+      const runeY = moonGate.y - 39 - rune * 21;
+      ctx.fillStyle = `rgba(242, 216, 163, ${.42 + Math.sin(time * 2 + rune) * .18})`;
+      ctx.beginPath();
+      ctx.arc(moonGate.x, runeY, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawRewardBurst(time) {
+    if (rewardBurstUntil <= time) return;
+    const remaining = rewardBurstUntil - time;
+    const progress = 1 - remaining / 2.8;
+    const radius = 70 + progress * 230;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, remaining);
+    ctx.strokeStyle = "rgb(214 174 255 / 76%)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(hero.x, hero.y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let shard = 0; shard < 12; shard++) {
+      const angle = shard * Math.PI / 6 + time * .7;
+      const distance = radius * (.65 + (shard % 3) * .1);
+      const x = hero.x + Math.cos(angle) * distance;
+      const y = hero.y + Math.sin(angle) * distance;
+      glow(x, y, 22, "rgba(203, 151, 255, ALPHA)", .3);
+      ctx.fillStyle = shard % 2 ? "#e9c8ff" : "#fff0bc";
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5 + shard % 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawFlashBurst(time) {
     if (!flashBurst) return;
     const progress = (time - flashBurst.startedAt) / 1.15;
@@ -875,16 +1210,27 @@
     ctx.translate(-camera.x, -camera.y);
     drawWorldGround();
     drawWorldPath();
+    drawStroboscopeNetwork(time);
     for (const gear of gears) {
       if (gear.x > camera.x - 100 && gear.x < camera.x + 1540 &&
-          gear.y > camera.y - 100 && gear.y < camera.y + 1000) drawGear(gear, time);
-    }
-
-    for (const guardian of guardians) {
-      if (guardian.x > camera.x - 180 && guardian.x < camera.x + 1620 &&
-          guardian.y > camera.y - 180 && guardian.y < camera.y + 1080) {
-        drawGuardian(guardian.x, guardian.y, time);
+          gear.y > camera.y - 100 && gear.y < camera.y + 1000) {
+        drawCrossingGate(gear, time);
+        drawGear(gear, time);
       }
+    }
+    for (const checkpoint of checkpoints) {
+      if (checkpoint.x > camera.x - 80 && checkpoint.x < camera.x + 1520 &&
+          checkpoint.y > camera.y - 80 && checkpoint.y < camera.y + 980) {
+        drawCheckpoint(checkpoint, time);
+      }
+    }
+    if (moonGate.x > camera.x - 160 && moonGate.x < camera.x + 1600 &&
+        moonGate.y > camera.y - 180 && moonGate.y < camera.y + 1000) {
+      drawMoonGate(time);
+    }
+    if (guardian.x > camera.x - 180 && guardian.x < camera.x + 1620 &&
+        guardian.y > camera.y - 180 && guardian.y < camera.y + 1080) {
+      drawGuardian(guardian.x, guardian.y, time, guardian.stunnedUntil > time, guardian.facing);
     }
     for (const treeItem of forestTrees) {
       if (treeItem.x > camera.x - 180 && treeItem.x < camera.x + 1620 &&
@@ -908,16 +1254,20 @@
         drawMushroom(mushroom.x, mushroom.y, mushroom.scale, mushroom.variant, time, mushroom.awakened);
       }
     }
+    for (const prism of prisms) {
+      if (prism.x > camera.x - 80 && prism.x < camera.x + 1520 &&
+          prism.y > camera.y - 80 && prism.y < camera.y + 980) {
+        drawPrism(prism, time);
+      }
+    }
     for (const owl of owls) {
       if (owl.x > camera.x - 80 && owl.x < camera.x + 1520 &&
           owl.y > camera.y - 100 && owl.y < camera.y + 980) drawOwl(owl.x, owl.y, time);
     }
-    if (guardian.x > camera.x - 180 && guardian.x < camera.x + 1620 &&
-        guardian.y > camera.y - 180 && guardian.y < camera.y + 1080) {
-      drawGuardian(guardian.x, guardian.y, time, guardian.stunnedUntil > time, guardian.facing);
-    }
     drawWorldFireflies(time);
+    drawPrismEffects();
     drawFlashBurst(time);
+    drawRewardBurst(time);
     drawHero(hero.x, hero.y, time, hero.facing, walking, true, running);
     ctx.restore();
 
@@ -943,6 +1293,16 @@
   const navColumns = Math.ceil(worldMap.width / navCellSize);
   const navRows = Math.ceil(worldMap.height / navCellSize);
 
+  function isInsideCrossing(gear, x, y, radius) {
+    radius = radius || 0;
+    return Math.abs(x - gear.x) <= gear.gateHalfWidth + radius &&
+      Math.abs(y - pathCenterY(gear.x)) <= walkableHalfWidth - radius;
+  }
+
+  function isInsideSafeGap(gear, y, radius) {
+    return Math.abs(y - (pathCenterY(gear.x) + gear.gapOffset)) <= gear.gapHalfWidth - radius;
+  }
+
   function isBlockedAt(x, y, radius, actor) {
     radius = radius === undefined ? 18 : radius;
     actor = actor === "guardian" ? actor : "hero";
@@ -964,7 +1324,10 @@
       }
     }
     for (const gear of gears) {
-      if (gear.frozenUntil > elapsed || (actor === "hero" && gear.safeUntilLeave)) continue;
+      const frozen = gear.frozenUntil > elapsed;
+      if (actor === "hero" && gear.safeUntilLeave) continue;
+      if (isInsideCrossing(gear, x, y, radius) &&
+          !(frozen && isInsideSafeGap(gear, y, radius))) return true;
       const combinedRadius = gear.radius + radius;
       const dx = x - gear.x;
       const dy = y - gear.y;
@@ -1247,12 +1610,13 @@
 
   function updateGears(delta) {
     for (const gear of gears) {
-      const distance = Math.hypot(hero.x - gear.x, hero.y - gear.y);
       if (gear.frozenUntil && gear.frozenUntil <= elapsed) {
         gear.frozenUntil = 0;
-        gear.safeUntilLeave = distance <= gear.radius + 28;
+        gear.safeUntilLeave = isInsideCrossing(gear, hero.x, hero.y, 18);
       }
-      if (gear.safeUntilLeave && distance > gear.radius + 38) gear.safeUntilLeave = false;
+      if (gear.safeUntilLeave && !isInsideCrossing(gear, hero.x, hero.y, 18)) {
+        gear.safeUntilLeave = false;
+      }
       if (gear.frozenUntil <= elapsed) {
         gear.angle = (gear.angle + gear.speed * delta) % (Math.PI * 2);
       }
@@ -1291,11 +1655,215 @@
     updateMovementHud();
   }
 
+  function getNearestPigmentNode(maxRange) {
+    let nearest = null;
+    let nearestDistance = maxRange;
+    for (const node of pigmentNodes) {
+      const distance = Math.hypot(node.x - hero.x, node.y - hero.y);
+      if (distance < nearestDistance) {
+        nearest = node;
+        nearestDistance = distance;
+      }
+    }
+    return nearest ? { node: nearest, distance: nearestDistance } : null;
+  }
+
+  function updateStroboscopeHud() {
+    const nearest = getNearestPigmentNode(620);
+    if (!nearest) {
+      if (lastNodeLabel !== "No node in range") activeNodeName.textContent = "No node in range";
+      if (lastNodeStatus !== "Follow the vine lights") activeNodeStatus.textContent = "Follow the vine lights";
+      nodeStatusPip.style.color = "#9879bd";
+      nodeStatusPip.style.backgroundColor = "#9879bd";
+      lastNodeLabel = "No node in range";
+      lastNodeStatus = "Follow the vine lights";
+      return;
+    }
+    const { node, distance } = nearest;
+    const gear = gears[node.gearIndex];
+    const name = `${node.name.toUpperCase()} NODE`;
+    const frozenRemaining = Math.max(0, gear.frozenUntil - elapsed);
+    let status;
+    if (frozenRemaining > 0) status = `SAFE GAP FROZEN · ${frozenRemaining.toFixed(1)}s`;
+    else if (node.errorUntil > elapsed) status = "TIMING MISSED · WAIT FOR PULSE";
+    else if (distance > flashRange) status = "MOVE CLOSER TO ACTIVATE";
+    else if (isNodeWindowOpen(node, elapsed)) status = "PULSE OPEN · FLASH NOW";
+    else status = "WAIT FOR THE PULSE";
+    if (name !== lastNodeLabel) activeNodeName.textContent = name;
+    if (status !== lastNodeStatus) activeNodeStatus.textContent = status;
+    nodeStatusPip.style.color = node.accent;
+    nodeStatusPip.style.backgroundColor = node.accent;
+    nodeStatusPip.style.boxShadow = `0 0 11px ${node.accent}`;
+    lastNodeLabel = name;
+    lastNodeStatus = status;
+  }
+
+  function updateProgressHud() {
+    const reached = checkpoints.reduce((count, checkpoint) => count + (checkpoint.reached ? 1 : 0), 0);
+    const label = `${reached} / ${checkpoints.length}`;
+    const objective = gateReached
+      ? "Moonlit Gate reached · Forest is open"
+      : reached < checkpoints.length
+      ? `Reach checkpoint ${reached + 1}`
+      : "Reach the Moonlit Gate";
+    if (objective !== lastObjectiveLabel) objectiveText.textContent = objective;
+    if (label !== lastCheckpointLabel) checkpointProgress.textContent = label;
+    lastObjectiveLabel = objective;
+    lastCheckpointLabel = label;
+  }
+
+  function updatePrismHud() {
+    const label = `${collectedPrismCount} / ${prisms.length}`;
+    if (label !== lastPrismLabel) prismCountLabel.textContent = label;
+    lastPrismLabel = label;
+  }
+
+  function updateStaminaHud() {
+    const percent = Math.round(stamina);
+    const label = `${percent}%`;
+    staminaFill.style.width = `${percent}%`;
+    staminaFill.style.background = stamina < 25
+      ? "linear-gradient(90deg, #bd6470, #df9b75)"
+      : "linear-gradient(90deg, #70bd8b, #d9c477)";
+    staminaTrack.setAttribute("aria-valuenow", String(percent));
+    if (label !== lastStaminaLabel) staminaLabel.textContent = label;
+    lastStaminaLabel = label;
+  }
+
+  function saveSessionProgress() {
+    const progress = {
+      collectedPrismIds: prisms.filter(prism => prism.collected).map(prism => prism.id),
+      reachedCheckpointIds: checkpoints.filter(checkpoint => checkpoint.reached).map(checkpoint => checkpoint.id),
+      gateReached
+    };
+    try {
+      sessionStorage.setItem(sessionProgressKey, JSON.stringify(progress));
+    } catch (error) {
+      console.warn("Could not save this session's forest progress.", error);
+    }
+  }
+
+  function restoreSessionProgress() {
+    let savedValue;
+    try {
+      savedValue = sessionStorage.getItem(sessionProgressKey);
+    } catch (error) {
+      console.warn("Could not read this session's forest progress.", error);
+      return;
+    }
+    if (!savedValue) return;
+
+    let progress;
+    try {
+      progress = JSON.parse(savedValue);
+    } catch (error) {
+      console.warn("Saved forest progress is not valid JSON.", error);
+      return;
+    }
+    if (!progress || !Array.isArray(progress.collectedPrismIds) ||
+        !Array.isArray(progress.reachedCheckpointIds)) {
+      console.warn("Saved forest progress has an unexpected format.");
+      return;
+    }
+    const collectedIds = new Set(progress.collectedPrismIds.filter(id => typeof id === "string"));
+    const checkpointIds = new Set(progress.reachedCheckpointIds.filter(id => typeof id === "string"));
+    prisms.forEach(prism => { prism.collected = collectedIds.has(prism.id); });
+    checkpoints.forEach(checkpoint => { checkpoint.reached = checkpointIds.has(checkpoint.id); });
+    collectedPrismCount = prisms.filter(prism => prism.collected).length;
+    gateReached = progress.gateReached === true;
+  }
+
+  function ensureAudioContext() {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) return null;
+    if (!audioContext) audioContext = new AudioContextConstructor();
+    if (audioContext.state === "suspended") {
+      audioContext.resume().catch(error => console.warn("Magical audio could not start.", error));
+    }
+    return audioContext;
+  }
+
+  function playMagicalTone(startFrequency, endFrequency, duration, type) {
+    const context = ensureAudioContext();
+    if (!context) return;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    const now = context.currentTime;
+    oscillator.type = type || "sine";
+    oscillator.frequency.setValueAtTime(startFrequency, now);
+    oscillator.frequency.exponentialRampToValueAtTime(endFrequency, now + duration);
+    gain.gain.setValueAtTime(.0001, now);
+    gain.gain.linearRampToValueAtTime(.07, now + .025);
+    gain.gain.exponentialRampToValueAtTime(.0001, now + duration);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(now);
+    oscillator.stop(now + duration);
+  }
+
+  function updatePrisms(delta) {
+    for (const prism of prisms) {
+      if (!prism.collected && Math.hypot(hero.x - prism.x, hero.y - prism.y) <= prism.radius + 22) {
+        prism.collected = true;
+        prism.collectedAt = elapsed;
+        collectedPrismCount++;
+        for (let particleIndex = 0; particleIndex < 14; particleIndex++) {
+          const angle = particleIndex * 2.399;
+          prismEffects.push({
+            x: prism.x,
+            y: prism.y,
+            vx: Math.cos(angle) * (28 + particleIndex % 4 * 9),
+            vy: Math.sin(angle) * (28 + particleIndex % 4 * 9) - 18,
+            hue: (prism.hue + particleIndex * 13) % 360,
+            size: 2 + particleIndex % 3,
+            life: .9,
+            maxLife: .9
+          });
+        }
+        updatePrismHud();
+        saveSessionProgress();
+        playMagicalTone(620, 1040, .24, "sine");
+        if (collectedPrismCount === prisms.length) {
+          rewardBurstUntil = elapsed + 2.8;
+          showMessage("Every prism sings; the jungle answers your light");
+          playMagicalTone(510, 1180, .65, "triangle");
+        } else {
+          showMessage(`Prism fragment found · ${collectedPrismCount}/${prisms.length}`);
+        }
+      }
+    }
+    for (const particle of prismEffects) {
+      particle.life -= delta;
+      particle.x += particle.vx * delta;
+      particle.y += particle.vy * delta;
+      particle.vy += 22 * delta;
+    }
+    prismEffects = prismEffects.filter(particle => particle.life > 0);
+  }
+
+  function updateCheckpoints() {
+    for (const checkpoint of checkpoints) {
+      if (checkpoint.reached || Math.hypot(hero.x - checkpoint.x, hero.y - checkpoint.y) > 76) continue;
+      checkpoint.reached = true;
+      saveSessionProgress();
+      updateProgressHud();
+      showMessage("Forest checkpoint reached");
+      playMagicalTone(430, 720, .36, "triangle");
+    }
+    if (!gateReached && Math.hypot(hero.x - moonGate.x, hero.y - moonGate.y) <= 82) {
+      gateReached = true;
+      saveSessionProgress();
+      updateProgressHud();
+      showMessage("The Moonlit Gate opens onto the living forest");
+      playMagicalTone(460, 880, .55, "sine");
+    }
+  }
+
   function activateFlash() {
     if (scene !== "game" || elapsed < flashReadyAt) return;
     flashReadyAt = elapsed + flashCooldown;
     flashBurst = { x: hero.x, y: hero.y, startedAt: elapsed };
-    let frozenCount = 0;
+    ensureAudioContext();
     const guardianDistance = Math.hypot(guardian.x - hero.x, guardian.y - hero.y);
     const stunnedGuardian = guardianDistance <= flashRange;
     if (stunnedGuardian) {
@@ -1303,16 +1871,31 @@
       guardian.path = [];
       guardian.pathIndex = 0;
     }
-    for (const gear of gears) {
-      if (Math.hypot(gear.x - hero.x, gear.y - hero.y) <= flashRange) {
-        gear.frozenUntil = elapsed + flashDuration;
-        gear.safeUntilLeave = false;
-        frozenCount++;
-      }
+    const nearest = getNearestPigmentNode(flashRange);
+    if (!nearest) {
+      showMessage("No vine node in range; move closer to a stroboscope");
+      playMagicalTone(300, 190, .18, "triangle");
+      updateFlashHud();
+      return;
     }
-    showMessage(stunnedGuardian
-      ? `Flash! The Guardian is stunned${frozenCount ? `; ${frozenCount} gear${frozenCount === 1 ? "" : "s"} frozen` : ""}`
-      : frozenCount ? `Flash! ${frozenCount} gear${frozenCount === 1 ? "" : "s"} frozen` : "A golden-violet flash lights the forest");
+    const { node } = nearest;
+    const gear = gears[node.gearIndex];
+    if (!isNodeWindowOpen(node, elapsed)) {
+      node.errorUntil = elapsed + 1.6;
+      showMessage(`Timing missed at the ${node.name} node; wait for its pulse`);
+      playMagicalTone(310, 185, .3, "sawtooth");
+    } else {
+      node.errorUntil = 0;
+      node.successUntil = elapsed + flashDuration;
+      gear.frozenUntil = elapsed + flashDuration;
+      gear.safeUntilLeave = isInsideCrossing(gear, hero.x, hero.y, 18);
+      const route = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
+      hero.path = route.waypoints;
+      hero.pathIndex = 0;
+      showMessage(`Perfect pulse! ${node.name} gear frozen for ${flashDuration}s`);
+      playMagicalTone(560, 980, .42, "sine");
+    }
+    updateStroboscopeHud();
     updateFlashHud();
   }
 
@@ -1382,6 +1965,12 @@
     if (actionTarget && Math.hypot(actionTarget.item.x - hero.x, actionTarget.item.y - hero.y) <= actionTarget.range) {
       activateAction();
     }
+    if (walking && running) stamina = Math.max(0, stamina - staminaDrainRate * delta);
+    else stamina = Math.min(maxStamina, stamina + staminaRecoveryRate * delta);
+    updateStaminaHud();
+    updatePrisms(delta);
+    updateCheckpoints();
+    updateStroboscopeHud();
     updateGuardian(delta);
 
     const cameraX = Math.max(0, Math.min(worldMap.width - 1440, hero.x - 720));
@@ -1464,70 +2053,52 @@
     dangerIndicator.hidden = !warning;
     if (warning) {
       dangerIndicator.classList.remove("is-close");
-      dangerText.textContent = "THE GUARDIAN IS FOLLOWING";
+      dangerText.textContent = "SOMETHING WATCHES FROM THE VINES";
     }
   }
 
   function drawGuardian(x, y, time, stunned, facing) {
+    const concealment = (Math.sin(time * .57 + x * .006) + 1) / 2;
+    if (concealment < .2 && !stunned) return;
     ctx.save();
-    ctx.translate(x, y + Math.sin(time * 3.2) * .7);
+    ctx.translate(x, y - 10 + Math.sin(time * 1.8 + x) * 1.2);
     if (facing === -1) ctx.scale(-1, 1);
-    const stride = Math.sin(time * 6.5) * 3;
-    ctx.fillStyle = "rgb(3 5 10 / 48%)";
+    ctx.globalAlpha = stunned ? .22 : .05 + concealment * .08;
+    ctx.fillStyle = "rgb(4 8 13 / 92%)";
     ctx.beginPath();
-    ctx.ellipse(0, 112, 52, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 7, 45, 8, Math.sin(time + x) * .04, 0, Math.PI * 2);
     ctx.fill();
-    const aura = ctx.createRadialGradient(0, 1, 4, 0, 1, 135);
-    aura.addColorStop(0, stunned ? "rgb(174 137 216 / 34%)" : "rgb(111 66 155 / 25%)");
-    aura.addColorStop(1, "rgb(98 57 143 / 0%)");
-    ctx.fillStyle = aura;
-    ctx.fillRect(-145, -160, 290, 300);
-    for (let particle = 0; particle < 9; particle++) {
-      const angle = time * (particle % 2 ? .72 : -.58) + particle * 2.4;
-      const distance = 55 + (particle % 3) * 18;
-      const px = Math.cos(angle) * distance;
-      const py = Math.sin(angle * 1.1) * 39 + Math.sin(time * 1.7 + particle) * 8;
-      const alpha = .3 + (Math.sin(time * 2.4 + particle) + 1) * .2;
-      glow(px, py, 18, stunned ? "rgba(227, 194, 255, ALPHA)" : "rgba(151, 92, 207, ALPHA)", .22);
-      ctx.fillStyle = `rgba(186, 139, 227, ${alpha})`;
+    ctx.globalAlpha = .08 + concealment * .1;
+    ctx.fillStyle = "rgb(14 25 21 / 76%)";
+    ctx.beginPath();
+    ctx.ellipse(-22 + Math.sin(time * 1.4 + x) * 3, 0, 27, 9, -.12, 0, Math.PI * 2);
+    ctx.ellipse(20 - Math.sin(time * 1.4 + x) * 3, -1, 25, 8, .12, 0, Math.PI * 2);
+    ctx.fill();
+
+    const eyesVisible = stunned || concealment > .64 || Math.sin(time * .83 + x) > .91;
+    if (eyesVisible) {
+      const eyePulse = .68 + Math.sin(time * 4 + x) * .24;
+      ctx.globalAlpha = stunned ? .92 : .24 + concealment * .43;
+      const eyeColor = stunned ? "rgba(255, 223, 164, ALPHA)" : "rgba(190, 119, 255, ALPHA)";
+      glow(-11, -11, 22, eyeColor, .38 * eyePulse);
+      glow(11, -11, 22, eyeColor, .38 * eyePulse);
+      ctx.fillStyle = stunned ? `rgba(255, 228, 176, ${eyePulse})` : `rgba(213, 168, 255, ${eyePulse})`;
       ctx.beginPath();
-      ctx.arc(px, py, 1.5 + particle % 3, 0, Math.PI * 2);
+      ctx.ellipse(-11, -11, 3.3, 1.25, -.06, 0, Math.PI * 2);
+      ctx.ellipse(11, -11, 3.3, 1.25, .06, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = "rgb(9 9 19 / 82%)";
-    ctx.beginPath();
-    ctx.moveTo(-55, 106);
-    ctx.bezierCurveTo(-103 - stride, 55, -66, 10, -63, -32);
-    ctx.bezierCurveTo(-83, -101, -39, -132, 0, -137);
-    ctx.bezierCurveTo(45, -130, 77, -93, 62, -37);
-    ctx.bezierCurveTo(78, 1, 109 + stride, 46, 60, 106);
-    ctx.quadraticCurveTo(16, 81, -7, 122);
-    ctx.quadraticCurveTo(-28, 82, -55, 106);
-    ctx.fill();
-    ctx.strokeStyle = "rgb(111 74 144 / 30%)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-55, 51);
-    ctx.quadraticCurveTo(-111, 21, -99, -14);
-    ctx.moveTo(55, 47);
-    ctx.quadraticCurveTo(104, 22, 97, -18);
-    ctx.stroke();
-
-    const eyePulse = .72 + Math.sin(time * 3) * .2;
-    const eyeGlow = stunned ? "rgba(255, 221, 153, ALPHA)" : "rgba(190, 105, 255, ALPHA)";
-    glow(-20, -69, 34, eyeGlow, .4 * eyePulse);
-    glow(20, -69, 34, eyeGlow, .4 * eyePulse);
-    ctx.fillStyle = stunned ? `rgba(255, 229, 174, ${eyePulse})` : `rgba(211, 147, 255, ${eyePulse})`;
-    ctx.beginPath();
-    ctx.ellipse(-20, -69, 5, 2.4, -.1, 0, Math.PI * 2);
-    ctx.ellipse(20, -69, 5, 2.4, .1, 0, Math.PI * 2);
-    ctx.fill();
-    if (stunned) {
-      ctx.strokeStyle = "rgb(229 197 255 / 84%)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(0, -55, 74 + Math.sin(time * 6) * 3, 104 + Math.cos(time * 6) * 3, 0, 0, Math.PI * 2);
-      ctx.stroke();
+    if (concealment > .72) {
+      ctx.globalAlpha = .12 + concealment * .12;
+      for (let mote = 0; mote < 3; mote++) {
+        const px = Math.sin(time * .75 + mote * 2 + x) * (22 + mote * 8);
+        const py = Math.cos(time * 1.1 + mote * 1.7) * 5;
+        glow(px, py, 9, "rgba(172, 119, 232, ALPHA)", .18);
+        ctx.fillStyle = "rgb(188 148 225 / 55%)";
+        ctx.beginPath();
+        ctx.arc(px, py, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -1710,6 +2281,10 @@
       gear.frozenUntil = 0;
       gear.safeUntilLeave = false;
     });
+    pigmentNodes.forEach(node => {
+      node.successUntil = 0;
+      node.errorUntil = 0;
+    });
     lanterns.forEach(lantern => { lantern.lit = false; });
     worldMushrooms.forEach(mushroom => { mushroom.awakened = false; });
     actionTarget = null;
@@ -1720,6 +2295,7 @@
     messageUntil = 0;
     walking = false;
     running = false;
+    stamina = maxStamina;
     pointerDownAt = null;
     pointerHoldEligible = false;
     pointerHoldRunning = false;
@@ -1732,6 +2308,10 @@
     dragMoved = false;
     draggingHero = false;
     updateFlashHud();
+    updateStaminaHud();
+    updatePrismHud();
+    updateProgressHud();
+    updateStroboscopeHud();
   }
 
   function enterGame() {
@@ -1792,6 +2372,7 @@
         target.closest("button, .game-hint, .game-location, .game-topbar")) return;
     const worldPoint = pointerWorldPosition(event);
     if (!worldPoint) return;
+    ensureAudioContext();
     dragPointerId = event.pointerId;
     dragStartX = event.clientX;
     dragStartY = event.clientY;
@@ -1875,8 +2456,13 @@
   window.addEventListener("pointerup", stopPointerGuide);
   window.addEventListener("pointercancel", stopPointerGuide);
   buildWorld();
+  restoreSessionProgress();
   updateFlashHud();
   updateMovementHud();
+  updateProgressHud();
+  updatePrismHud();
+  updateStaminaHud();
+  updateStroboscopeHud();
   window.addEventListener("resize", resize);
   resize();
   window.requestAnimationFrame(render);

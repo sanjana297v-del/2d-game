@@ -45,7 +45,35 @@
           <span class="danger-pulse" aria-hidden="true"></span><span id="danger-text">A shadow is following</span>
         </div>
         <div class="game-hint"><span class="hint-icon" aria-hidden="true">✧</span><span>Click a path to walk; hold 350ms to run</span></div>
-        <div class="game-location" aria-hidden="true"><span>01</span><span class="location-rule"></span><span>THE FORGOTTEN GLADE</span></div>
+        <div class="game-location"><span>LEVEL 1</span><span class="location-rule"></span><span>THE FORGOTTEN GLADE</span></div>
+        <section class="quest-hud" aria-label="Level objective and stroboscope status">
+          <div class="objective-heading">CURRENT OBJECTIVE</div>
+          <strong id="objective-text">Reach the Moonlit Gate</strong>
+          <div class="checkpoint-progress">
+            <span>FOREST CHECKPOINTS</span>
+            <strong id="checkpoint-progress">0 / 4</strong>
+          </div>
+          <div class="node-status-row">
+            <span class="node-status-pip" id="node-status-pip" aria-hidden="true"></span>
+            <div>
+              <span class="node-status-label">STROBOSCOPE NETWORK</span>
+              <strong id="active-node-name">No node in range</strong>
+              <small id="active-node-status">Follow the vine lights</small>
+            </div>
+          </div>
+        </section>
+        <section class="player-hud" aria-label="Player status">
+          <div class="prism-counter">
+            <span>PRISM FRAGMENTS</span>
+            <strong id="prism-count">0 / 10</strong>
+          </div>
+          <div class="stamina-meter">
+            <div class="stamina-heading"><span>STAMINA</span><strong id="stamina-label">100%</strong></div>
+            <div class="stamina-track" id="stamina-track" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+              <span id="stamina-fill"></span>
+            </div>
+          </div>
+        </section>
         <div class="movement-controls" role="group" aria-label="Movement speed">
           <button class="movement-button" id="walk-button" type="button" aria-pressed="true">WALK</button>
           <button class="movement-button" id="run-button" type="button" aria-pressed="false">RUN</button>
