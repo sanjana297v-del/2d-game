@@ -556,6 +556,131 @@
     ctx.stroke();
   }
 
+  function drawGear(gear, time) {
+    const frozen = gear.frozenUntil > time;
+    const { x, y, radius } = gear;
+    const glowColor = frozen ? "rgba(161, 133, 226, ALPHA)" : "rgba(216, 167, 87, ALPHA)";
+    glow(x, y, radius * 2.25, glowColor, frozen ? .28 : .13);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(gear.angle);
+
+    const rootRadius = radius * .76;
+    ctx.beginPath();
+    for (let point = 0; point < gear.teeth * 4; point++) {
+      const step = point % 4;
+      const r = step === 1 || step === 2 ? radius : rootRadius;
+      const angle = point / (gear.teeth * 4) * Math.PI * 2;
+      const px = Math.cos(angle) * r;
+      const py = Math.sin(angle) * r;
+      if (point === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+
+    const metal = ctx.createLinearGradient(-radius, -radius, radius, radius);
+    if (frozen) {
+      metal.addColorStop(0, "#c8c0e8");
+      metal.addColorStop(.42, "#68648e");
+      metal.addColorStop(1, "#35384d");
+      ctx.strokeStyle = "#d9d0ff";
+    } else {
+      metal.addColorStop(0, "#b88a4d");
+      metal.addColorStop(.42, "#69533d");
+      metal.addColorStop(1, "#302d32");
+      ctx.strokeStyle = "#e0bd79";
+    }
+    ctx.fillStyle = metal;
+    ctx.lineWidth = frozen ? 2.5 : 2;
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * .68, 0, Math.PI * 2);
+    ctx.strokeStyle = frozen ? "rgb(223 214 255 / 90%)" : "rgb(238 204 133 / 80%)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = frozen ? "rgb(200 195 241 / 75%)" : "rgb(205 164 93 / 78%)";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    for (let spoke = 0; spoke < 6; spoke++) {
+      const angle = spoke / 6 * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(angle) * radius * .24, Math.sin(angle) * radius * .24);
+      ctx.lineTo(Math.cos(angle) * radius * .61, Math.sin(angle) * radius * .61);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#171b24";
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * .23, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = frozen ? "#e5dcff" : "#f1d191";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * .18, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    if (frozen) {
+      ctx.strokeStyle = "rgb(207 194 255 / 54%)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 9 + Math.sin(time * 3 + x) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let shard = 0; shard < 4; shard++) {
+        const angle = shard * Math.PI / 2 + Math.PI / 4;
+        const sx = x + Math.cos(angle) * (radius + 8);
+        const sy = y + Math.sin(angle) * (radius + 8);
+        ctx.fillStyle = "#e7dfff";
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 5);
+        ctx.lineTo(sx + 3, sy);
+        ctx.lineTo(sx, sy + 5);
+        ctx.lineTo(sx - 3, sy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawFlashBurst(time) {
+    if (!flashBurst) return;
+    const progress = (time - flashBurst.startedAt) / 1.15;
+    if (progress < 0 || progress >= 1) {
+      if (progress >= 1) flashBurst = null;
+      return;
+    }
+    const { x, y } = flashBurst;
+    const fade = 1 - progress;
+    const radius = 30 + progress * flashRange;
+    glow(x, y, 135 * fade + 20, "rgba(255, 207, 123, ALPHA)", .38 * fade);
+    glow(x, y, 100 * fade + 15, "rgba(172, 124, 238, ALPHA)", .31 * fade);
+
+    for (let ring = 0; ring < 3; ring++) {
+      const ringProgress = Math.max(0, progress - ring * .1);
+      const ringRadius = 24 + ringProgress * flashRange;
+      ctx.globalAlpha = Math.max(0, 1 - ringProgress);
+      ctx.strokeStyle = ring % 2 ? "#c5a4f3" : "#f2cd84";
+      ctx.lineWidth = ring === 0 ? 3 : 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = fade;
+    for (let spark = 0; spark < 24; spark++) {
+      const angle = spark * 2.399 + progress * (spark % 2 ? -1 : 1);
+      const distance = radius * (.42 + (spark % 5) * .1);
+      const sx = x + Math.cos(angle) * distance;
+      const sy = y + Math.sin(angle) * distance;
+      const size = 2 + (spark % 3);
+      ctx.fillStyle = spark % 2 ? "#ead7ff" : "#ffe5a0";
+      ctx.beginPath();
+      ctx.arc(sx, sy, size * fade, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawOwl(x, y, time) {
     ctx.save();
     ctx.translate(x, y + Math.sin(time * 1.1 + x) * 2);
@@ -633,6 +758,10 @@
     ctx.translate(-camera.x, -camera.y);
     drawWorldGround();
     drawWorldPath();
+    for (const gear of gears) {
+      if (gear.x > camera.x - 100 && gear.x < camera.x + 1540 &&
+          gear.y > camera.y - 100 && gear.y < camera.y + 1000) drawGear(gear, time);
+    }
 
     for (const guardian of guardians) {
       if (guardian.x > camera.x - 180 && guardian.x < camera.x + 1620 &&
@@ -667,6 +796,7 @@
           owl.y > camera.y - 100 && owl.y < camera.y + 980) drawOwl(owl.x, owl.y, time);
     }
     drawWorldFireflies(time);
+    drawFlashBurst(time);
     drawHero(hero.x, hero.y, time, hero.facing, walking, true);
     ctx.restore();
 
@@ -700,6 +830,13 @@
       const combinedRadius = obstacle.radius + radius;
       const dx = x - obstacle.x;
       const dy = y - obstacle.y;
+      if (dx * dx + dy * dy < combinedRadius * combinedRadius) return true;
+    }
+    for (const gear of gears) {
+      if (gear.frozenUntil > elapsed || gear.safeUntilLeave) continue;
+      const combinedRadius = gear.radius + radius;
+      const dx = x - gear.x;
+      const dy = y - gear.y;
       if (dx * dx + dy * dy < combinedRadius * combinedRadius) return true;
     }
     return false;
@@ -913,7 +1050,59 @@
     actionTarget = null;
   }
 
+  function updateGears(delta) {
+    for (const gear of gears) {
+      const distance = Math.hypot(hero.x - gear.x, hero.y - gear.y);
+      if (gear.frozenUntil && gear.frozenUntil <= elapsed) {
+        gear.frozenUntil = 0;
+        gear.safeUntilLeave = distance <= gear.radius + 28;
+      }
+      if (gear.safeUntilLeave && distance > gear.radius + 38) gear.safeUntilLeave = false;
+      if (gear.frozenUntil <= elapsed) {
+        gear.angle = (gear.angle + gear.speed * delta) % (Math.PI * 2);
+      }
+    }
+  }
+
+  function updateFlashHud() {
+    const remaining = Math.max(0, flashReadyAt - elapsed);
+    const roundedRemaining = Math.ceil(remaining * 10) / 10;
+    const label = roundedRemaining > 0 ? `${roundedRemaining.toFixed(1)}s` : "READY";
+    const progress = `${Math.round((1 - remaining / flashCooldown) * 100)}%`;
+    flashButton.disabled = remaining > 0;
+    if (label !== flashStatusLabel) {
+      flashStatus.textContent = label;
+      flashStatusLabel = label;
+    }
+    if (progress !== flashMeterWidth) {
+      flashMeterFill.style.width = progress;
+      flashMeterWidth = progress;
+    }
+    flashButton.setAttribute(
+      "aria-label",
+      remaining > 0 ? `Magical flash recharging, ${label} remaining` : "Use magical flash"
+    );
+  }
+
+  function activateFlash() {
+    if (scene !== "game" || elapsed < flashReadyAt) return;
+    flashReadyAt = elapsed + flashCooldown;
+    flashBurst = { x: hero.x, y: hero.y, startedAt: elapsed };
+    let frozenCount = 0;
+    for (const gear of gears) {
+      if (Math.hypot(gear.x - hero.x, gear.y - hero.y) <= flashRange) {
+        gear.frozenUntil = elapsed + flashDuration;
+        gear.safeUntilLeave = false;
+        frozenCount++;
+      }
+    }
+    showMessage(frozenCount ? `Flash! ${frozenCount} gear${frozenCount === 1 ? "" : "s"} frozen` : "A golden-violet flash lights the forest");
+    updateFlashHud();
+  }
+
   function updateGame(delta) {
+    updateGears(delta);
+    updateFlashHud();
     walking = false;
     const waypoint = hero.path[hero.pathIndex];
     if (waypoint) {
@@ -1197,11 +1386,17 @@
     if (event.target === modal) modal.hidden = true;
   });
   document.addEventListener("keydown", event => {
+    if (scene === "game" && !event.repeat && event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      activateFlash();
+      return;
+    }
     if (event.key === "Escape" && !modal.hidden) {
       modal.hidden = true;
       document.getElementById("instructions-button").focus();
     }
   });
+  flashButton.addEventListener("click", activateFlash);
   document.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target : null;
     if (scene !== "game" || !target || target.closest("button, .game-hint, .game-location, .game-topbar")) return;
@@ -1224,6 +1419,7 @@
     }
   });
   buildWorld();
+  updateFlashHud();
   window.addEventListener("resize", resize);
   resize();
   window.requestAnimationFrame(render);
