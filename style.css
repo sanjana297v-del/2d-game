@@ -246,6 +246,74 @@ h1 span {
 .flash-meter { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; background: rgb(225 217 201 / 12%); }
 .flash-meter > span { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #a789d4, #e5bf74); transition: width 120ms linear; }
 
+.danger-indicator {
+  position: absolute;
+  top: 94px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 15px;
+  transform: translateX(-50%);
+  border: 1px solid rgb(173 119 207 / 48%);
+  color: #e7d7f0;
+  background: rgb(24 17 34 / 82%);
+  box-shadow: 0 0 22px rgb(146 76 189 / 18%);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .16em;
+  white-space: nowrap;
+  animation: danger-pulse 1.8s ease-in-out infinite;
+}
+
+.danger-indicator.is-close {
+  border-color: rgb(213 119 132 / 70%);
+  color: #ffe1dc;
+  background: rgb(43 20 34 / 90%);
+  box-shadow: 0 0 30px rgb(215 77 115 / 27%);
+}
+
+.danger-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c999ef;
+  box-shadow: 0 0 12px #b987e6;
+}
+
+.danger-indicator.is-close .danger-pulse {
+  background: #ff9a91;
+  box-shadow: 0 0 13px #fa766c;
+}
+
+.game-over-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(5 6 16 / 79%);
+  backdrop-filter: blur(9px);
+  animation: fade-in 350ms ease both;
+}
+
+.game-over-card {
+  width: min(100%, 480px);
+  padding: 52px 44px 46px;
+  border: 1px solid rgb(189 151 221 / 35%);
+  background: linear-gradient(145deg, rgb(24 23 40 / 97%), rgb(12 15 27 / 98%));
+  box-shadow: 0 25px 100px rgb(0 0 0 / 55%), 0 0 48px rgb(131 83 178 / 12%);
+  text-align: center;
+  animation: arrive 500ms cubic-bezier(.2,.8,.2,1) both;
+}
+
+.game-over-eyebrow { justify-content: center; gap: 10px; font-size: 8px; letter-spacing: .2em; }
+.game-over-card h2 { margin: 24px 0 12px; color: #f0e5c9; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(52px, 8vw, 76px); font-weight: 500; letter-spacing: -.025em; }
+.game-over-card h2 em { color: #c7a6e2; font-weight: 400; }
+.game-over-card p { margin: 0 auto 28px; color: #c2bdc7; font-family: "Cormorant Garamond", Georgia, serif; font-size: 19px; line-height: 1.5; }
+.restart-button { min-width: 190px; text-align: left; }
+
 .modal-backdrop {
   position: absolute;
   inset: 0;
@@ -284,6 +352,10 @@ h1 span {
 
 @keyframes arrive { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes danger-pulse {
+  0%, 100% { opacity: .8; }
+  50% { opacity: 1; }
+}
 
 @media (min-width: 1500px) {
   .title-screen { padding-left: 14vw; }
@@ -300,6 +372,7 @@ h1 span {
   .version-mark { top: 3vh; right: 7vw; }
   .game-topbar { padding: 24px 7vw; }
   .scene-label { font-size: 7px; letter-spacing: .1em; }
+  .danger-indicator { top: 76px; font-size: 8px; }
   .game-hint { right: 7vw; bottom: 5vh; padding: 10px 11px; font-size: 9px; }
   .flash-button { right: 7vw; bottom: calc(5vh + 53px); }
   .game-location { left: 7vw; bottom: 5vh; font-size: 7px; }
@@ -310,6 +383,8 @@ h1 span {
   .button-primary { min-width: 186px; }
   .button-quiet { font-size: 11px; }
   .scene-label { gap: 6px; }
+  .game-over-card { padding: 43px 24px 36px; }
+  .game-over-eyebrow { font-size: 7px; letter-spacing: .12em; }
   .flash-button { width: 156px; }
   .game-location { gap: 7px; letter-spacing: .11em; }
   .location-rule { width: 15px; }

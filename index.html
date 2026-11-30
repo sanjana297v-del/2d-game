@@ -41,6 +41,9 @@
           <button class="back-button" id="back-button" type="button" aria-label="Return to title screen"><span aria-hidden="true">←</span> <span>CHROMATIC JUNGLE</span></button>
           <div class="scene-label"><span class="status-light"></span> THE WILDERNESS <span class="scene-divider">/</span> AFTER DUSK</div>
         </header>
+        <div class="danger-indicator" id="danger-indicator" role="status" aria-live="polite" hidden>
+          <span class="danger-pulse" aria-hidden="true"></span><span id="danger-text">A shadow is following</span>
+        </div>
         <div class="game-hint"><span class="hint-icon" aria-hidden="true">✧</span><span>Click anywhere to guide Elara</span></div>
         <div class="game-location" aria-hidden="true"><span>01</span><span class="location-rule"></span><span>THE FORGOTTEN GLADE</span></div>
         <button class="flash-button" id="flash-button" type="button" aria-label="Use magical flash">
@@ -49,6 +52,17 @@
           <span class="flash-key" aria-hidden="true">F</span>
           <span class="flash-meter" aria-hidden="true"><span id="flash-meter-fill"></span></span>
         </button>
+      </section>
+
+      <section class="game-over-screen" id="game-over-screen" aria-labelledby="game-over-title" hidden>
+        <div class="game-over-card">
+          <div class="eyebrow game-over-eyebrow"><span class="eyebrow-rule"></span> THE FOREST FALLS QUIET <span class="eyebrow-rule"></span></div>
+          <h2 id="game-over-title">GAME <em>OVER</em></h2>
+          <p>The Shadow Guardian found your trail.<br>The forest will be waiting when you're ready.</p>
+          <button class="button button-primary restart-button" id="restart-button" type="button">
+            <span>Try again</span><span class="button-arrow" aria-hidden="true">↻</span>
+          </button>
+        </div>
       </section>
 
       <div class="modal-backdrop" id="instructions-modal" hidden>
