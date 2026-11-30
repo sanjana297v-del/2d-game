@@ -92,6 +92,17 @@
   let flashMeterWidth = "";
   let message = "";
   let messageUntil = 0;
+  let dragPointerId = null;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let lastDragPlanAt = 0;
+  let lastDragTarget = null;
+  let dragStartWorld = null;
+  let dragCandidate = false;
+  let dragMoved = false;
+  let draggingHero = false;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
 
   function resize() {
     const bounds = canvas.getBoundingClientRect();
@@ -1016,9 +1027,9 @@
         nearest = { item, kind, range, distance };
       }
     };
-    lanterns.forEach(item => consider(item, "lantern", 72, 76));
-    worldMushrooms.forEach(item => consider(item, "mushroom", 46, 48));
-    fireflies.forEach(item => consider(item, "firefly", 74, 108));
+    lanterns.forEach(item => consider(item, "lantern", 72, 42));
+    worldMushrooms.forEach(item => consider(item, "mushroom", 46, 34));
+    fireflies.forEach(item => consider(item, "firefly", 74, 34));
     return nearest;
   }
 
@@ -1033,6 +1044,33 @@
     hero.path = planPath(hero.targetX, hero.targetY);
     hero.pathIndex = 0;
     if (!hero.path.length) showMessage("The forest path is blocked");
+  }
+
+  function pointerWorldPosition(event) {
+    const bounds = canvas.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return null;
+    return {
+      x: camera.x + (event.clientX - bounds.left) / bounds.width * 1440,
+      y: camera.y + (event.clientY - bounds.top) / bounds.height * 900
+    };
+  }
+
+  function guideToPointer(event, allowInteraction) {
+    const point = pointerWorldPosition(event);
+    if (!point) return null;
+    const selected = allowInteraction ? chooseAction(point.x, point.y) : null;
+    actionTarget = selected ? { item: selected.item, kind: selected.kind, range: selected.range } : null;
+    if (selected) {
+      const dx = selected.item.x - hero.x;
+      const dy = selected.item.y - hero.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const approach = Math.max(0, selected.range - 8);
+      setDestination(selected.item.x - dx / distance * approach, selected.item.y - dy / distance * approach);
+      if (!hero.path.length) actionTarget = null;
+    } else {
+      setDestination(point.x, point.y);
+    }
+    return point;
   }
 
   function activateAction() {
@@ -1397,27 +1435,81 @@
     }
   });
   flashButton.addEventListener("click", activateFlash);
-  document.addEventListener("click", event => {
+  document.addEventListener("pointerdown", event => {
     const target = event.target instanceof Element ? event.target : null;
-    if (scene !== "game" || !target || target.closest("button, .game-hint, .game-location, .game-topbar")) return;
-    const bounds = canvas.getBoundingClientRect();
-    if (!bounds.width || !bounds.height) return;
-    const worldX = camera.x + (event.clientX - bounds.left) / bounds.width * 1440;
-    const worldY = camera.y + (event.clientY - bounds.top) / bounds.height * 900;
-    const selected = chooseAction(worldX, worldY);
-    actionTarget = selected ? { item: selected.item, kind: selected.kind, range: selected.range } : null;
-
-    if (selected) {
-      const dx = selected.item.x - hero.x;
-      const dy = selected.item.y - hero.y;
-      const distance = Math.hypot(dx, dy) || 1;
-      const approach = Math.max(0, selected.range - 8);
-      setDestination(selected.item.x - dx / distance * approach, selected.item.y - dy / distance * approach);
-      if (!hero.path.length) actionTarget = null;
+    if (scene !== "game" || event.button !== 0 || !target ||
+        target.closest("button, .game-hint, .game-location, .game-topbar")) return;
+    const worldPoint = pointerWorldPosition(event);
+    if (!worldPoint) return;
+    dragPointerId = event.pointerId;
+    dragStartX = event.clientX;
+    dragStartY = event.clientY;
+    lastDragPlanAt = elapsed;
+    dragStartWorld = worldPoint;
+    dragCandidate = Math.abs(hero.x - worldPoint.x) < 48 && Math.abs(hero.y - worldPoint.y) < 66;
+    dragMoved = false;
+    draggingHero = false;
+    actionTarget = null;
+    if (dragCandidate) {
+      dragOffsetX = hero.x - worldPoint.x;
+      dragOffsetY = hero.y - worldPoint.y;
+      lastDragTarget = { x: hero.x, y: hero.y };
     } else {
-      setDestination(worldX, worldY);
+      lastDragTarget = guideToPointer(event, true);
     }
   });
+  window.addEventListener("pointermove", event => {
+    if (dragPointerId === null || event.pointerId !== dragPointerId ||
+        Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) < 7) return;
+    dragMoved = true;
+    if (dragCandidate) draggingHero = true;
+    const point = pointerWorldPosition(event);
+    if (!point || elapsed - lastDragPlanAt < .12) return;
+    const destination = dragCandidate
+      ? { x: point.x + dragOffsetX, y: point.y + dragOffsetY }
+      : point;
+    if (lastDragTarget && Math.hypot(destination.x - lastDragTarget.x, destination.y - lastDragTarget.y) < 42) return;
+    actionTarget = null;
+    setDestination(destination.x, destination.y);
+    lastDragTarget = destination;
+    lastDragPlanAt = elapsed;
+  });
+  function stopPointerGuide(event) {
+    if (dragPointerId === null || event.pointerId !== dragPointerId) return;
+    if (dragMoved) {
+      const point = pointerWorldPosition(event);
+      if (point) {
+        actionTarget = null;
+        setDestination(
+          point.x + (dragCandidate ? dragOffsetX : 0),
+          point.y + (dragCandidate ? dragOffsetY : 0)
+        );
+      }
+    } else if (dragCandidate) {
+      const releasePoint = dragStartWorld;
+      if (releasePoint) {
+        const selected = chooseAction(releasePoint.x, releasePoint.y);
+        if (selected) {
+          actionTarget = { item: selected.item, kind: selected.kind, range: selected.range };
+          const dx = selected.item.x - hero.x;
+          const dy = selected.item.y - hero.y;
+          const distance = Math.hypot(dx, dy) || 1;
+          const approach = Math.max(0, selected.range - 8);
+          setDestination(selected.item.x - dx / distance * approach, selected.item.y - dy / distance * approach);
+        } else {
+          setDestination(releasePoint.x, releasePoint.y);
+        }
+      }
+    }
+    dragPointerId = null;
+    lastDragTarget = null;
+    dragStartWorld = null;
+    dragCandidate = false;
+    dragMoved = false;
+    draggingHero = false;
+  }
+  window.addEventListener("pointerup", stopPointerGuide);
+  window.addEventListener("pointercancel", stopPointerGuide);
   buildWorld();
   updateFlashHud();
   window.addEventListener("resize", resize);
