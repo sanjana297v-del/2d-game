@@ -11,12 +11,15 @@
   const restartButton = document.getElementById("restart-button");
   const modal = document.getElementById("instructions-modal");
   const flashButton = document.getElementById("flash-button");
+  const walkButton = document.getElementById("walk-button");
+  const runButton = document.getElementById("run-button");
   const flashStatus = document.getElementById("flash-status");
   const flashMeterFill = document.getElementById("flash-meter-fill");
   const worldMap = { width: 4800, height: 3000 };
   const pathCenterY = x => 1500 + Math.sin(x / 540) * 270 + Math.sin(x / 190) * 45;
   const walkableHalfWidth = 280;
   const heroSpeed = 155;
+  const heroRunSpeed = 285;
   const maxActorRadius = 28;
   const hero = {
     x: 800, y: pathCenterY(800), targetX: 800, targetY: pathCenterY(800),
@@ -97,6 +100,8 @@
   let elapsed = 0;
   let dpr = 1;
   let walking = false;
+  let running = false;
+  let movementMode = "walk";
   let actionTarget = null;
   let fireflyGlowUntil = 0;
   let flashReadyAt = 0;
@@ -111,12 +116,15 @@
   let lastDragPlanAt = 0;
   let lastDragTarget = null;
   let dragStartWorld = null;
+  let pointerDownAt = null;
+  let pointerHoldEligible = false;
+  let pointerHoldRunning = false;
   let dragCandidate = false;
   let dragMoved = false;
   let draggingHero = false;
   let dragOffsetX = 0;
   let dragOffsetY = 0;
-  const guardianSpawn = { x: 2450, y: pathCenterY(2450) };
+  const guardianSpawn = { x: 420, y: pathCenterY(420) };
   const guardian = {
     x: guardianSpawn.x,
     y: guardianSpawn.y,
@@ -124,7 +132,6 @@
     facing: -1,
     speed: 0,
     stunnedUntil: 0,
-    contactSince: null,
     path: [],
     pathIndex: 0,
     nextPathAt: 0,
@@ -911,7 +918,7 @@
     }
     drawWorldFireflies(time);
     drawFlashBurst(time);
-    drawHero(hero.x, hero.y, time, hero.facing, walking, true);
+    drawHero(hero.x, hero.y, time, hero.facing, walking, true, running);
     ctx.restore();
 
     if (message && time < messageUntil) {
@@ -1272,6 +1279,18 @@
     );
   }
 
+  function updateMovementHud() {
+    const holdingRun = pointerHoldRunning;
+    walkButton.setAttribute("aria-pressed", String(movementMode === "walk" && !holdingRun));
+    runButton.setAttribute("aria-pressed", String(movementMode === "run" || holdingRun));
+    runButton.classList.toggle("is-holding", holdingRun);
+  }
+
+  function setMovementMode(mode) {
+    movementMode = mode;
+    updateMovementHud();
+  }
+
   function activateFlash() {
     if (scene !== "game" || elapsed < flashReadyAt) return;
     flashReadyAt = elapsed + flashCooldown;
@@ -1281,7 +1300,6 @@
     const stunnedGuardian = guardianDistance <= flashRange;
     if (stunnedGuardian) {
       guardian.stunnedUntil = elapsed + 3;
-      guardian.contactSince = null;
       guardian.path = [];
       guardian.pathIndex = 0;
     }
@@ -1301,13 +1319,19 @@
   function updateGame(delta) {
     updateGears(delta);
     updateFlashHud();
+    if (pointerHoldEligible && !dragMoved && !pointerHoldRunning &&
+        pointerDownAt !== null && elapsed - pointerDownAt >= .35) {
+      pointerHoldRunning = true;
+      updateMovementHud();
+    }
     walking = false;
+    running = movementMode === "run" || pointerHoldRunning;
     const waypoint = hero.path[hero.pathIndex];
     if (waypoint) {
       let dx = waypoint.x - hero.x;
       let dy = waypoint.y - hero.y;
       let distance = Math.hypot(dx, dy);
-      const step = Math.min(distance, heroSpeed * delta);
+      const step = Math.min(distance, (running ? heroRunSpeed : heroSpeed) * delta);
       if (distance > 1) {
         dx = dx / distance * step;
         dy = dy / distance * step;
@@ -1367,21 +1391,6 @@
     camera.y += (cameraY - camera.y) * smoothing;
   }
 
-  function finishGame() {
-    if (scene !== "game") return;
-    scene = "over";
-    gameOverScreen.hidden = false;
-    dangerIndicator.hidden = true;
-    hero.path = [];
-    guardian.path = [];
-    actionTarget = null;
-    dragPointerId = null;
-    dragStartWorld = null;
-    dragCandidate = false;
-    dragMoved = false;
-    draggingHero = false;
-  }
-
   function updateGuardian(delta) {
     if (scene !== "game") return;
     const currentDistance = Math.hypot(hero.x - guardian.x, hero.y - guardian.y);
@@ -1389,12 +1398,19 @@
     guardian.speed = 96 + approach * 44;
 
     if (guardian.stunnedUntil > elapsed) {
-      guardian.contactSince = null;
+      guardian.path = [];
     } else {
-      if (currentDistance > 50 &&
+      const safeFollowDistance = 270;
+      const targetFollowDistance = 320;
+      if (currentDistance <= safeFollowDistance) guardian.path = [];
+      if (currentDistance > targetFollowDistance &&
           (elapsed >= guardian.nextPathAt ||
-            Math.hypot(hero.x - guardian.lastTargetX, hero.y - guardian.lastTargetY) > 90)) {
-        const route = planPath(hero.x, hero.y, guardian.x, guardian.y, guardian.radius, "guardian");
+            Math.hypot(hero.x - guardian.lastTargetX, hero.y - guardian.lastTargetY) > 70)) {
+        const towardHeroX = (hero.x - guardian.x) / currentDistance;
+        const towardHeroY = (hero.y - guardian.y) / currentDistance;
+        const targetX = hero.x - towardHeroX * targetFollowDistance;
+        const targetY = hero.y - towardHeroY * targetFollowDistance;
+        const route = planPath(targetX, targetY, guardian.x, guardian.y, guardian.radius, "guardian");
         guardian.path = route.waypoints;
         guardian.pathIndex = 0;
         guardian.nextPathAt = elapsed + .34;
@@ -1407,7 +1423,8 @@
         const dx = waypoint.x - guardian.x;
         const dy = waypoint.y - guardian.y;
         const distance = Math.hypot(dx, dy);
-        const step = Math.min(distance, guardian.speed * delta);
+        const safeStep = Math.max(0, currentDistance - safeFollowDistance);
+        const step = Math.min(distance, guardian.speed * delta, safeStep);
         if (distance > 1) {
           const moveX = dx / distance * step;
           const moveY = dy / distance * step;
@@ -1425,7 +1442,8 @@
         }
         if (Math.abs(dx) > .05) guardian.facing = Math.sign(dx);
         if (Math.hypot(waypoint.x - guardian.x, waypoint.y - guardian.y) < 4) {
-          if (!isBlockedAt(waypoint.x, waypoint.y, guardian.radius, "guardian")) {
+          if (!isBlockedAt(waypoint.x, waypoint.y, guardian.radius, "guardian") &&
+              Math.hypot(hero.x - waypoint.x, hero.y - waypoint.y) >= safeFollowDistance) {
             guardian.x = waypoint.x;
             guardian.y = waypoint.y;
             guardian.pathIndex++;
@@ -1445,22 +1463,20 @@
     const warning = distance < 850;
     dangerIndicator.hidden = !warning;
     if (warning) {
-      const close = distance < 340;
-      dangerIndicator.classList.toggle("is-close", close);
-      dangerText.textContent = close ? "THE SHADOW IS CLOSE" : "THE GUARDIAN IS FOLLOWING";
-    }
-    if (guardian.stunnedUntil <= elapsed && distance <= guardian.radius + 25) {
-      if (guardian.contactSince === null) guardian.contactSince = elapsed;
-      else if (elapsed - guardian.contactSince >= 2) finishGame();
-    } else {
-      guardian.contactSince = null;
+      dangerIndicator.classList.remove("is-close");
+      dangerText.textContent = "THE GUARDIAN IS FOLLOWING";
     }
   }
 
   function drawGuardian(x, y, time, stunned, facing) {
     ctx.save();
-    ctx.translate(x, y + Math.sin(time * 1.2) * 6);
+    ctx.translate(x, y + Math.sin(time * 3.2) * .7);
     if (facing === -1) ctx.scale(-1, 1);
+    const stride = Math.sin(time * 6.5) * 3;
+    ctx.fillStyle = "rgb(3 5 10 / 48%)";
+    ctx.beginPath();
+    ctx.ellipse(0, 112, 52, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
     const aura = ctx.createRadialGradient(0, 1, 4, 0, 1, 135);
     aura.addColorStop(0, stunned ? "rgb(174 137 216 / 34%)" : "rgb(111 66 155 / 25%)");
     aura.addColorStop(1, "rgb(98 57 143 / 0%)");
@@ -1481,10 +1497,10 @@
     ctx.fillStyle = "rgb(9 9 19 / 82%)";
     ctx.beginPath();
     ctx.moveTo(-55, 106);
-    ctx.bezierCurveTo(-103, 55, -66, 10, -63, -32);
+    ctx.bezierCurveTo(-103 - stride, 55, -66, 10, -63, -32);
     ctx.bezierCurveTo(-83, -101, -39, -132, 0, -137);
     ctx.bezierCurveTo(45, -130, 77, -93, 62, -37);
-    ctx.bezierCurveTo(78, 1, 109, 46, 60, 106);
+    ctx.bezierCurveTo(78, 1, 109 + stride, 46, 60, 106);
     ctx.quadraticCurveTo(16, 81, -7, 122);
     ctx.quadraticCurveTo(-28, 82, -55, 106);
     ctx.fill();
@@ -1516,13 +1532,16 @@
     ctx.restore();
   }
 
-  function drawHero(x, y, time, facing, isWalking, animated) {
+  function drawHero(x, y, time, facing, isWalking, animated, isRunning) {
     ctx.save();
+    const gaitSpeed = isRunning ? 15 : 10;
     const bob = animated
-      ? isWalking ? Math.abs(Math.sin(time * 10)) * 2.1 : Math.sin(time * 1.6) * 1.2
+      ? isWalking ? Math.abs(Math.sin(time * gaitSpeed)) * (isRunning ? 3 : 2.1) : Math.sin(time * 1.6) * 1.2
       : Math.sin(time * 2.6) * 2;
-    const stride = animated && isWalking ? Math.sin(time * 10) * 5 : 0;
-    const capeSway = animated ? Math.sin(time * (isWalking ? 10 : 1.4)) * (isWalking ? 4 : 1.5) : 0;
+    const stride = animated && isWalking ? Math.sin(time * gaitSpeed) * (isRunning ? 7.5 : 5) : 0;
+    const capeSway = animated
+      ? Math.sin(time * (isWalking ? gaitSpeed : 1.4)) * (isWalking ? (isRunning ? 8 : 4) : 1.5)
+      : 0;
     ctx.translate(x, y + bob);
     ctx.scale(facing, 1);
     ctx.fillStyle = "rgb(5 7 11 / 36%)";
@@ -1629,7 +1648,7 @@
     ctx.moveTo(-14, -1);
     ctx.lineTo(-22, 11);
     ctx.moveTo(12, -2);
-    ctx.lineTo(22, 7 + (animated && isWalking ? Math.sin(time * 10 + Math.PI) * 2 : 0));
+    ctx.lineTo(22, 7 + (animated && isWalking ? Math.sin(time * gaitSpeed + Math.PI) * 2 : 0));
     ctx.stroke();
     const flashX = 25;
     const flashY = 3 + Math.sin(time * 3) * 2;
@@ -1681,7 +1700,6 @@
     guardian.facing = -1;
     guardian.speed = 0;
     guardian.stunnedUntil = 0;
-    guardian.contactSince = null;
     guardian.path = [];
     guardian.pathIndex = 0;
     guardian.nextPathAt = elapsed + .5;
@@ -1701,6 +1719,11 @@
     message = "";
     messageUntil = 0;
     walking = false;
+    running = false;
+    pointerDownAt = null;
+    pointerHoldEligible = false;
+    pointerHoldRunning = false;
+    setMovementMode("walk");
     dangerIndicator.hidden = true;
     dangerIndicator.classList.remove("is-close");
     dragPointerId = null;
@@ -1761,6 +1784,8 @@
     }
   });
   flashButton.addEventListener("click", activateFlash);
+  walkButton.addEventListener("click", () => setMovementMode("walk"));
+  runButton.addEventListener("click", () => setMovementMode("run"));
   document.addEventListener("pointerdown", event => {
     const target = event.target instanceof Element ? event.target : null;
     if (scene !== "game" || event.button !== 0 || !target ||
@@ -1775,6 +1800,9 @@
     dragCandidate = Math.abs(hero.x - worldPoint.x) < 48 && Math.abs(hero.y - worldPoint.y) < 66;
     dragMoved = false;
     draggingHero = false;
+    pointerDownAt = elapsed;
+    pointerHoldEligible = false;
+    pointerHoldRunning = false;
     actionTarget = null;
     if (dragCandidate) {
       dragOffsetX = hero.x - worldPoint.x;
@@ -1782,12 +1810,18 @@
       lastDragTarget = { x: hero.x, y: hero.y };
     } else {
       lastDragTarget = guideToPointer(event, true);
+      pointerHoldEligible = !isBlockedAt(worldPoint.x, worldPoint.y, 18, "hero") &&
+        hero.path.length > 0 && !actionTarget;
     }
+    updateMovementHud();
   });
   window.addEventListener("pointermove", event => {
     if (dragPointerId === null || event.pointerId !== dragPointerId ||
         Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) < 7) return;
     dragMoved = true;
+    pointerHoldEligible = false;
+    pointerHoldRunning = false;
+    updateMovementHud();
     if (dragCandidate) draggingHero = true;
     const point = pointerWorldPosition(event);
     if (!point || elapsed - lastDragPlanAt < .12) return;
@@ -1828,16 +1862,21 @@
       }
     }
     dragPointerId = null;
+    pointerDownAt = null;
+    pointerHoldEligible = false;
+    pointerHoldRunning = false;
     lastDragTarget = null;
     dragStartWorld = null;
     dragCandidate = false;
     dragMoved = false;
     draggingHero = false;
+    updateMovementHud();
   }
   window.addEventListener("pointerup", stopPointerGuide);
   window.addEventListener("pointercancel", stopPointerGuide);
   buildWorld();
   updateFlashHud();
+  updateMovementHud();
   window.addEventListener("resize", resize);
   resize();
   window.requestAnimationFrame(render);

@@ -44,8 +44,12 @@
         <div class="danger-indicator" id="danger-indicator" role="status" aria-live="polite" hidden>
           <span class="danger-pulse" aria-hidden="true"></span><span id="danger-text">A shadow is following</span>
         </div>
-        <div class="game-hint"><span class="hint-icon" aria-hidden="true">✧</span><span>Click anywhere to guide Elara</span></div>
+        <div class="game-hint"><span class="hint-icon" aria-hidden="true">✧</span><span>Click a path to walk; hold 350ms to run</span></div>
         <div class="game-location" aria-hidden="true"><span>01</span><span class="location-rule"></span><span>THE FORGOTTEN GLADE</span></div>
+        <div class="movement-controls" role="group" aria-label="Movement speed">
+          <button class="movement-button" id="walk-button" type="button" aria-pressed="true">WALK</button>
+          <button class="movement-button" id="run-button" type="button" aria-pressed="false">RUN</button>
+        </div>
         <button class="flash-button" id="flash-button" type="button" aria-label="Use magical flash">
           <span class="flash-emblem" aria-hidden="true">✧</span>
           <span class="flash-copy"><strong>FLASH</strong><small id="flash-status">READY</small></span>
@@ -70,7 +74,7 @@
           <button class="modal-close" id="close-instructions" type="button" aria-label="Close instructions">×</button>
           <div class="eyebrow modal-eyebrow"><span class="eyebrow-rule"></span> YOUR JOURNEY BEGINS <span class="eyebrow-rule"></span></div>
           <h2 id="instructions-title">A little <em>guidance</em></h2>
-          <p>The forest has a way of revealing itself to those who wander. Point the way, and let the lights lead you deeper.</p>
+          <p>Click a path to walk, hold for 350ms to run, or choose a movement speed on the HUD. Let the lights lead you deeper.</p>
           <div class="instruction-row"><span class="instruction-symbol">⌖</span><div><strong>Find your way</strong><span>Click anywhere in the glade to guide Elara.</span></div></div>
           <div class="instruction-row"><span class="instruction-symbol">✧</span><div><strong>Watch the shadows</strong><span>Not everything in the forest is what it seems.</span></div></div>
           <button class="button button-primary modal-play" id="modal-play-button" type="button"><span>Enter the forest</span><span class="button-arrow" aria-hidden="true">↗</span></button>
@@ -78,73 +82,4 @@
       </div>
     </main>
   </body>
-</html>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Chromatic Jungle</title>
-  <link rel="stylesheet" href="style.css" />
-</head>
-<body>
-  <div id="app">
-    <!-- Phase 1 Title Screen -->
-    <section id="title-screen" class="screen active" aria-label="Title Screen">
-      <canvas id="title-canvas"></canvas>
-      <div class="title-overlay">
-        <h1 class="game-title">CHROMATIC JUNGLE</h1>
-        <div class="menu-buttons">
-          <button id="play-btn" class="btn btn-primary" type="button">Play</button>
-          <button id="instructions-btn" class="btn btn-secondary" type="button">Instructions</button>
-        </div>
-      </div>
-
-      <div id="instructions-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="instructions-heading">
-        <div class="modal-card">
-          <h2 id="instructions-heading">Instructions</h2>
-          <p>Click anywhere on the forest pathways, clearings, or wooden bridges to navigate the heroine around obstacles.</p>
-          <p>Use the <strong>FLASH</strong> button to unleash a golden-violet burst from her device—freezing nearby pathway gears for 3 seconds and stunning the pursuing Shadow Guardian for 2 seconds.</p>
-          <button id="close-instructions-btn" class="btn btn-secondary" type="button">Close</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- Full-Screen Gameplay Scene -->
-    <section id="game-screen" class="screen" aria-label="Enchanted Forest Exploration">
-      <canvas id="game-canvas"></canvas>
-
-      <div class="hud-top-bar">
-        <div id="danger-indicator" class="danger-indicator hidden" role="status" aria-live="polite">
-          <span class="danger-dot"></span>
-          <span id="danger-text">SHADOW GUARDIAN NEAR</span>
-        </div>
-        <button id="back-to-title-btn" class="hud-back-btn" type="button">Title Screen</button>
-      </div>
-
-      <div class="hud-ability-bar">
-        <button id="flash-btn" class="flash-btn" type="button" aria-label="Activate Magical Flash">
-          <span class="flash-btn-label">FLASH</span>
-          <span id="flash-cooldown-text" class="flash-cooldown-text">READY</span>
-          <span id="flash-cooldown-bar" class="flash-cooldown-bar"></span>
-        </button>
-      </div>
-    </section>
-
-    <!-- Phase 4 Full-Screen Game Over Screen -->
-    <section id="gameover-screen" class="screen gameover-screen" aria-label="Game Over">
-      <div class="gameover-card">
-        <p class="gameover-eyebrow">THE SHADOWS CLOSED IN</p>
-        <h2 class="gameover-title">GAME OVER</h2>
-        <p class="gameover-subtitle">The Shadow Guardian caught the adventurer in the enchanted depths. Gather your light and try again.</p>
-        <div class="gameover-actions">
-          <button id="restart-btn" class="btn btn-primary" type="button">Restart</button>
-          <button id="gameover-title-btn" class="btn btn-secondary" type="button">Title Screen</button>
-        </div>
-      </div>
-    </section>
-  </div>
-
-  <script src="game.js"></script>
-</body>
 </html>
