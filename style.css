@@ -640,8 +640,6 @@ h1 span {
 .completion-level-select { display: block; margin: 14px auto 0; }
 
 .game-screen.level-two .quest-hud .checkpoint-progress,
-.game-screen.level-two .quest-hud .node-status-row,
-.game-screen.level-two .quest-hud .bridge-status-row,
 .game-screen.level-two .quest-hud .gift-status-row,
 .game-screen.level-two .player-hud .prism-counter {
   display: none;
@@ -658,6 +656,10 @@ h1 span {
 .game-screen.level-two .game-hint { border-color: rgb(150 165 232 / 25%); }
 .game-screen.level-two .hint-icon { color: #c6a5ff; }
 .game-screen.level-two .flash-button { border-color: rgb(159 153 241 / 57%); }
+.jump-button { display: none; }
+.game-screen.level-two .jump-button { display: block; min-width: 82px; color: #b7dfff; }
+.jump-button span { display: block; margin-top: 2px; color: #9c9fc9; font-size: 6px; letter-spacing: .12em; }
+.game-screen.level-two .node-status-pip { background: #91b9ff; }
 
 @media (max-width: 700px) {
   .title-actions { flex-wrap: wrap; gap: 8px 20px; }

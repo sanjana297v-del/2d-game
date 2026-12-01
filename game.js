@@ -13,6 +13,7 @@
   const flashButton = document.getElementById("flash-button");
   const walkButton = document.getElementById("walk-button");
   const runButton = document.getElementById("run-button");
+  const jumpButton = document.getElementById("jump-button");
   const flashStatus = document.getElementById("flash-status");
   const flashMeterFill = document.getElementById("flash-meter-fill");
   const objectiveText = document.getElementById("objective-text");
@@ -140,6 +141,7 @@
       name: ["Amber", "Violet", "Jade"][index],
       x,
       y: pathCenterY(x) + side * 198,
+      side,
       gearIndex: index,
       accent: ["#ffd16a", "#b993ff", "#63e2c0"][index],
       glow: [
@@ -153,6 +155,68 @@
       successUntil: 0,
       errorUntil: 0
     };
+  });
+  const crystalChallenges = gears.map((gear, gearIndex) => ({
+    gearIndex,
+    gear,
+    gapHalfSpan: 238,
+    platforms: []
+  }));
+  const crystalPlatforms = gears.flatMap((gear, gearIndex) => {
+    const side = gearIndex % 2 ? -1 : 1;
+    const patterns = [
+      {
+        offsetX: -172, offsetY: side * 24, type: gearIndex === 1 ? "horizontal" : "diagonal",
+        moveX: 38, moveY: 78, speed: .82 + gearIndex * .17, phase: gearIndex * 1.8
+      },
+      {
+        offsetX: 172, offsetY: -side * 18, type: gearIndex === 0 ? "vertical" : "diagonal",
+        moveX: 29, moveY: 88, speed: 1.08 + gearIndex * .2, phase: 1.6 + gearIndex * 1.3
+      }
+    ];
+    if (gearIndex === 2) {
+      patterns.push({
+        offsetX: 0, offsetY: side * 126, type: "horizontal",
+        moveX: 46, moveY: 22, speed: 1.56, phase: 2.1
+      });
+    }
+    const movingPlatforms = patterns.map((pattern, index) => ({
+      id: `crystal-platform-${gearIndex + 1}-${index + 1}`,
+      gearIndex,
+      type: pattern.type,
+      baseX: gear.x + pattern.offsetX,
+      baseOffsetY: pattern.offsetY,
+      moveX: pattern.moveX,
+      moveY: pattern.moveY,
+      speed: pattern.speed,
+      phase: pattern.phase,
+      width: index === 2 ? 104 : 118,
+      height: index === 2 ? 58 : 66,
+      x: gear.x + pattern.offsetX,
+      y: pathCenterY(gear.x + pattern.offsetX) + pattern.offsetY,
+      angle: 0,
+      previousX: gear.x + pattern.offsetX,
+      previousY: pathCenterY(gear.x + pattern.offsetX) + pattern.offsetY,
+      lastParticleAt: 0
+    }));
+    const wheelPlatform = {
+      id: `crystal-wheel-platform-${gearIndex + 1}`,
+      gearIndex,
+      type: "wheel",
+      radius: 116,
+      phase: gearIndex * .92,
+      width: 102,
+      height: 62,
+      x: gear.x + 116,
+      y: pathCenterY(gear.x),
+      angle: 0,
+      previousX: gear.x + 116,
+      previousY: pathCenterY(gear.x),
+      lastParticleAt: 0
+    };
+    const allPlatforms = [...movingPlatforms, wheelPlatform];
+    crystalChallenges[gearIndex].platforms = allPlatforms;
+    return allPlatforms;
   });
   const prismSites = [1080, 1860, 2700, 3500, 4260];
   const prisms = prismSites.flatMap((siteX, index) => [-1, 1].map((side, sideIndex) => {
@@ -228,6 +292,10 @@
   let actionTarget = null;
   let pendingBridgeTarget = null;
   let waterFall = null;
+  let crystalJump = null;
+  let crystalPlatformId = null;
+  let crystalRespawn = { x: hero.x, y: hero.y };
+  let crystalParticles = [];
   let fireflyGlowUntil = 0;
   let flashReadyAt = 0;
   let flashBurst = null;
@@ -1109,6 +1177,227 @@
     return phase < node.windowDuration;
   }
 
+  function syncLevel2Geometry() {
+    for (const gear of gears) gear.y = pathCenterY(gear.x);
+    for (const node of pigmentNodes) {
+      const gear = gears[node.gearIndex];
+      if (activeLevel === 2) {
+        const side = hero.x <= gear.x ? -1 : 1;
+        node.x = gear.x + side * 270;
+        node.y = pathCenterY(node.x) + node.side * 112;
+      } else {
+        node.x = gear.x - 220;
+        node.y = pathCenterY(node.x) + node.side * 198;
+      }
+    }
+  }
+
+  function crystalPlatformPosition(platform, time) {
+    const gear = gears[platform.gearIndex];
+    if (platform.type === "wheel") {
+      const angle = gear.angle + platform.phase;
+      return {
+        x: gear.x + Math.cos(angle) * platform.radius,
+        y: pathCenterY(gear.x) + Math.sin(angle) * platform.radius,
+        angle: angle + Math.PI / 2
+      };
+    }
+    const phase = time * platform.speed + platform.phase;
+    const vibration = Math.abs(Math.cos(phase)) < .16
+      ? Math.sin(time * 78 + platform.phase) * 2.5 : 0;
+    const moveX = platform.type === "horizontal" || platform.type === "diagonal"
+      ? Math.sin(phase) * platform.moveX : 0;
+    const moveY = platform.type === "vertical" || platform.type === "diagonal"
+      ? Math.sin(phase) * platform.moveY : 0;
+    return {
+      x: platform.baseX + moveX + vibration,
+      y: pathCenterY(platform.baseX + moveX) + platform.baseOffsetY + moveY,
+      angle: platform.type === "horizontal" ? Math.sin(phase) * .055 : 0
+    };
+  }
+
+  function updateCrystalPlatforms(time, delta) {
+    for (const platform of crystalPlatforms) {
+      platform.previousX = platform.x;
+      platform.previousY = platform.y;
+      const position = crystalPlatformPosition(platform, time);
+      platform.x = position.x;
+      platform.y = position.y;
+      platform.angle = position.angle;
+      if (!crystalJump && crystalPlatformId === platform.id) {
+        hero.x += platform.x - platform.previousX;
+        hero.y += platform.y - platform.previousY;
+      }
+      const speed = Math.hypot(platform.x - platform.previousX, platform.y - platform.previousY) /
+        Math.max(delta, .001);
+      if (platform.type !== "wheel" && speed > 8 && time - platform.lastParticleAt > .16) {
+        platform.lastParticleAt = time;
+        for (let particle = 0; particle < 2; particle++) {
+          crystalParticles.push({
+            x: platform.x + (particle ? -1 : 1) * (platform.width * .32),
+            y: platform.y + (particle ? -1 : 1) * (platform.height * .25),
+            vx: Math.sin(time * 3 + particle) * 15,
+            vy: -16 - particle * 7,
+            hue: platform.gearIndex % 2 ? 276 : 198,
+            size: 2 + particle,
+            life: .55,
+            maxLife: .55
+          });
+        }
+      }
+    }
+    if (crystalParticles.length > 180) crystalParticles.splice(0, crystalParticles.length - 180);
+  }
+
+  function updateCrystalParticles(delta) {
+    for (const particle of crystalParticles) {
+      particle.life -= delta;
+      particle.x += particle.vx * delta;
+      particle.y += particle.vy * delta;
+      particle.vy += 18 * delta;
+    }
+    crystalParticles = crystalParticles.filter(particle => particle.life > 0);
+  }
+
+  function crystalPlatformContains(platform, x, y, radius) {
+    const dx = x - platform.x;
+    const dy = y - platform.y;
+    const cosine = Math.cos(platform.angle);
+    const sine = Math.sin(platform.angle);
+    const localX = dx * cosine + dy * sine;
+    const localY = -dx * sine + dy * cosine;
+    return Math.abs(localX) <= platform.width / 2 + radius * .55 &&
+      Math.abs(localY) <= platform.height / 2 + radius * .55;
+  }
+
+  function findCrystalPlatformAt(x, y, radius) {
+    for (const platform of crystalPlatforms) {
+      if (platform.type === "wheel" && !isBridgePassable(gears[platform.gearIndex])) continue;
+      if (crystalPlatformContains(platform, x, y, radius)) return platform;
+    }
+    return null;
+  }
+
+  function isLevel2SurfaceAt(x, y, radius) {
+    const challenge = crystalChallenges.find(item =>
+      Math.abs(x - item.gear.x) <= item.gapHalfSpan
+    );
+    if (!challenge) return true;
+    if (isBridgePassable(challenge.gear) && isOnBridge(challenge.gear, x, y, radius)) return true;
+    return Boolean(findCrystalPlatformAt(x, y, radius));
+  }
+
+  function beginCrystalFall() {
+    if (waterFall || activeLevel !== 2) return;
+    waterFall = {
+      x: hero.x,
+      y: hero.y,
+      startedAt: elapsed,
+      respawnX: crystalRespawn.x,
+      respawnY: crystalRespawn.y
+    };
+    crystalJump = null;
+    crystalPlatformId = null;
+    hero.path = [];
+    hero.pathIndex = 0;
+    updateMovementHud();
+    showMessage("The crystal mist catches Elara · try the crossing again");
+    playMagicalTone(300, 180, .42, "sine");
+  }
+
+  function updateCrystalSupport() {
+    if (crystalJump || waterFall) return;
+    const platform = findCrystalPlatformAt(hero.x, hero.y, 0);
+    if (platform) {
+      crystalPlatformId = platform.id;
+      return;
+    }
+    if (isLevel2SurfaceAt(hero.x, hero.y, 0)) {
+      crystalPlatformId = null;
+      const insideChallengeGap = crystalChallenges.some(challenge =>
+        Math.abs(hero.x - challenge.gear.x) <= challenge.gapHalfSpan
+      );
+      if (!insideChallengeGap) crystalRespawn = { x: hero.x, y: hero.y };
+      return;
+    }
+    beginCrystalFall();
+  }
+
+  function jumpCrystalHero() {
+    if (scene !== "game" || activeLevel !== 2 || crystalJump || waterFall) return;
+    let targetX = hero.targetX;
+    let targetY = hero.targetY;
+    let dx = targetX - hero.x;
+    let dy = targetY - hero.y;
+    let distance = Math.hypot(dx, dy);
+    const continueTarget = distance >= 24;
+    if (distance < 24) {
+      dx = hero.facing;
+      dy = 0;
+      distance = 1;
+      targetX = hero.x + dx;
+      targetY = hero.y;
+    }
+    const directionX = dx / distance;
+    const directionY = dy / distance;
+    const maxJumpDistance = 205;
+    const duration = .76;
+    let landing = null;
+    let bestScore = Infinity;
+    for (const platform of crystalPlatforms) {
+      if (platform.type === "wheel") {
+        const gear = gears[platform.gearIndex];
+        if (!isBridgePassable(gear) ||
+            (!gear.safeUntilLeave && gear.frozenUntil <= elapsed + duration + .4)) continue;
+      }
+      const position = crystalPlatformPosition(platform, elapsed + duration);
+      const px = position.x;
+      const py = position.y;
+      const toX = px - hero.x;
+      const toY = py - hero.y;
+      const forward = toX * directionX + toY * directionY;
+      const lateral = Math.abs(toX * directionY - toY * directionX);
+      const range = Math.hypot(toX, toY);
+      if (forward < 20 || range > maxJumpDistance || lateral > 112) continue;
+      const score = Math.abs(px - targetX) + Math.abs(py - targetY) + lateral * .8;
+      if (score < bestScore) {
+        bestScore = score;
+        landing = { x: px, y: py, platformId: platform.id };
+      }
+    }
+    if (!landing) {
+      const maxDistance = Math.min(maxJumpDistance, Math.max(28, distance));
+      for (let step = maxDistance; step >= 24; step -= 8) {
+        const x = hero.x + directionX * step;
+        const y = hero.y + directionY * step;
+        if (isLevel2SurfaceAt(x, y, 0)) {
+          landing = { x, y, platformId: null };
+          break;
+        }
+      }
+    }
+    if (!landing) {
+      showMessage("No safe crystal landing in range · wait for the platform");
+      return;
+    }
+    crystalJump = {
+      startX: hero.x,
+      startY: hero.y,
+      endX: landing.x,
+      endY: landing.y,
+      platformId: landing.platformId,
+      startedAt: elapsed,
+      duration,
+      height: 128,
+      continueTarget
+    };
+    crystalPlatformId = null;
+    hero.path = [];
+    hero.pathIndex = 0;
+    updateMovementHud();
+    playMagicalTone(420, 690, .18, "sine", .35);
+  }
+
   function drawCrossingGate(gear, time) {
     const frozen = isBridgePassable(gear);
     const centerY = pathCenterY(gear.x);
@@ -1983,6 +2272,183 @@
     }
   }
 
+  function drawCrystalGap(challenge) {
+    const gear = challenge.gear;
+    const centerY = pathCenterY(gear.x);
+    const voidFill = ctx.createLinearGradient(0, centerY - 175, 0, centerY + 175);
+    voidFill.addColorStop(0, "rgba(8, 12, 31, .96)");
+    voidFill.addColorStop(.46, "rgba(18, 19, 47, .98)");
+    voidFill.addColorStop(1, "rgba(6, 10, 25, .98)");
+    ctx.fillStyle = voidFill;
+    ctx.fillRect(gear.x - challenge.gapHalfSpan, centerY - 175,
+      challenge.gapHalfSpan * 2, 350);
+    ctx.strokeStyle = "rgba(128, 120, 209, .7)";
+    ctx.lineWidth = 3;
+    for (const edge of [-1, 1]) {
+      const x = gear.x + edge * challenge.gapHalfSpan;
+      ctx.beginPath();
+      ctx.moveTo(x, centerY - 132);
+      ctx.lineTo(x, centerY + 132);
+      ctx.stroke();
+      for (let shard = -1; shard <= 1; shard++) {
+        ctx.fillStyle = "rgba(124, 174, 255, .76)";
+        ctx.beginPath();
+        ctx.moveTo(x, centerY + shard * 54 - 11);
+        ctx.lineTo(x + edge * 13, centerY + shard * 54);
+        ctx.lineTo(x, centerY + shard * 54 + 11);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    glow(gear.x, centerY, 190, "rgba(99, 85, 206, ALPHA)", .12);
+  }
+
+  function drawCrystalWheelBridge(gear, time) {
+    const passable = isBridgePassable(gear);
+    ctx.save();
+    ctx.translate(gear.x, pathCenterY(gear.x));
+    ctx.rotate(gear.bridgeAngle);
+    const plate = ctx.createLinearGradient(0, -42, 0, 42);
+    plate.addColorStop(0, passable ? "#e5f7ff" : "#4c4a78");
+    plate.addColorStop(.25, passable ? "#81dbff" : "#282e55");
+    plate.addColorStop(.6, passable ? "#7379df" : "#1c2445");
+    plate.addColorStop(1, passable ? "#d4c2ff" : "#44406f");
+    ctx.globalAlpha = passable ? 1 : .68;
+    ctx.shadowColor = passable ? "#93e7ff" : "#7f76db";
+    ctx.shadowBlur = passable ? 24 : 10;
+    ctx.fillStyle = plate;
+    ctx.beginPath();
+    ctx.moveTo(-bridgeHalfLength - 18, -38);
+    ctx.lineTo(bridgeHalfLength + 18, -38);
+    ctx.lineTo(bridgeHalfLength + 32, -20);
+    ctx.lineTo(bridgeHalfLength + 32, 20);
+    ctx.lineTo(bridgeHalfLength + 18, 38);
+    ctx.lineTo(-bridgeHalfLength - 18, 38);
+    ctx.lineTo(-bridgeHalfLength - 32, 20);
+    ctx.lineTo(-bridgeHalfLength - 32, -20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = passable ? "rgba(224, 249, 255, .98)" : "rgba(155, 151, 221, .72)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = passable ? "rgba(227, 250, 255, .8)" : "rgba(131, 147, 214, .42)";
+    ctx.lineWidth = 2;
+    for (let seam = -2; seam <= 2; seam++) {
+      ctx.beginPath();
+      ctx.moveTo(seam * 48, -30);
+      ctx.lineTo(seam * 48, 30);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (passable) {
+      glow(gear.x, pathCenterY(gear.x), 175,
+        "rgba(98, 216, 255, ALPHA)", .17 + Math.sin(time * 4) * .035);
+    }
+  }
+
+  function drawCrystalWheel(gear, time) {
+    const held = gear.frozenUntil > time || gear.safeUntilLeave;
+    const centerY = pathCenterY(gear.x);
+    const radius = 145;
+    ctx.save();
+    ctx.translate(gear.x, centerY);
+    ctx.rotate(gear.angle);
+    glow(0, 0, radius * 1.7, held
+      ? "rgba(127, 222, 255, ALPHA)" : "rgba(151, 104, 255, ALPHA)",
+    held ? .28 : .18);
+    for (const ring of [radius, radius - 18]) {
+      ctx.strokeStyle = held ? "rgba(199, 245, 255, .9)" : "rgba(172, 142, 255, .7)";
+      ctx.lineWidth = ring === radius ? 4 : 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, ring + Math.sin(time * 2 + gear.x) * (ring === radius ? 2 : 0), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = held ? "rgba(133, 234, 255, .9)" : "rgba(164, 125, 255, .75)";
+    ctx.lineWidth = 5;
+    for (let spoke = 0; spoke < 8; spoke++) {
+      const angle = spoke * Math.PI / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(angle) * 55, Math.sin(angle) * 55);
+      ctx.lineTo(Math.cos(angle) * (radius - 8), Math.sin(angle) * (radius - 8));
+      ctx.stroke();
+      ctx.fillStyle = spoke % 2 ? "#b1a2ff" : "#b4f1ff";
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(angle) * (radius - 13), Math.sin(angle) * (radius - 13));
+      ctx.lineTo(Math.cos(angle + .08) * (radius + 8), Math.sin(angle + .08) * (radius + 8));
+      ctx.lineTo(Math.cos(angle + .17) * (radius - 13), Math.sin(angle + .17) * (radius - 13));
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    drawCrystalWheelBridge(gear, time);
+    drawGear(gear, time);
+  }
+
+  function drawCrystalPlatform(platform, time) {
+    const gear = gears[platform.gearIndex];
+    const available = platform.type !== "wheel" || isBridgePassable(gear);
+    const playerOnPlatform = crystalPlatformId === platform.id;
+    const pulse = .76 + Math.sin(time * 3 + platform.phase) * .12;
+    const color = platform.type === "wheel"
+      ? available ? "#b5f2ff" : "#a48dff"
+      : playerOnPlatform ? "#c8f5ff" : "#9ed5ff";
+    ctx.save();
+    ctx.translate(platform.x, platform.y);
+    ctx.rotate(platform.angle);
+    ctx.globalAlpha = platform.type === "wheel" && !available ? .34 : .9;
+    glow(0, 0, Math.max(platform.width, platform.height) * 1.45,
+      platform.type === "wheel" && !available
+        ? "rgba(177, 115, 255, ALPHA)" : "rgba(105, 204, 255, ALPHA)",
+      (available ? .27 : .11) * pulse);
+    const surface = ctx.createLinearGradient(-platform.width / 2, -platform.height / 2,
+      platform.width / 2, platform.height / 2);
+    surface.addColorStop(0, available ? "#e6faff" : "#8a74bd");
+    surface.addColorStop(.28, available ? "#82d8ff" : "#564c8d");
+    surface.addColorStop(.72, available ? "#5d73cc" : "#302b60");
+    surface.addColorStop(1, "#171b37");
+    ctx.fillStyle = surface;
+    ctx.beginPath();
+    ctx.moveTo(-platform.width / 2 + 12, -platform.height / 2);
+    ctx.lineTo(platform.width / 2 - 12, -platform.height / 2);
+    ctx.lineTo(platform.width / 2, -platform.height / 2 + 12);
+    ctx.lineTo(platform.width / 2, platform.height / 2 - 12);
+    ctx.lineTo(platform.width / 2 - 12, platform.height / 2);
+    ctx.lineTo(-platform.width / 2 + 12, platform.height / 2);
+    ctx.lineTo(-platform.width / 2, platform.height / 2 - 12);
+    ctx.lineTo(-platform.width / 2, -platform.height / 2 + 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = playerOnPlatform ? 4 : 2.5;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = available ? 14 : 4;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "rgba(238, 250, 255, .58)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-platform.width * .28, 0);
+    ctx.lineTo(0, -platform.height * .24);
+    ctx.lineTo(platform.width * .28, 0);
+    ctx.lineTo(0, platform.height * .24);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCrystalChallenges(time) {
+    for (const challenge of crystalChallenges) drawCrystalGap(challenge);
+    for (const gear of gears) {
+      if (gear.x < camera.x - 250 || gear.x > camera.x + 1690) continue;
+      drawCrystalWheel(gear, time);
+    }
+    for (const platform of crystalPlatforms) {
+      if (platform.x < camera.x - 220 || platform.x > camera.x + 1660) continue;
+      drawCrystalPlatform(platform, time);
+    }
+  }
+
   function drawCrystalKingdom(time) {
     drawCrystalKingdomBackdrop(time);
     ctx.save();
@@ -1998,6 +2464,7 @@
     }
 
     drawCrystalPath(time);
+    drawCrystalChallenges(time);
     for (let x = 330, index = 0; x < worldMap.width; x += 570, index++) {
       const side = index % 2 ? -1 : 1;
       const y = pathCenterY(x) + side * (370 + hash(x, 5) * 35);
@@ -2057,10 +2524,53 @@
       ctx.arc(x, y, i % 9 === 0 ? 2 : 1.1, 0, Math.PI * 2);
       ctx.fill();
     }
+    drawStroboscopeNetwork(time);
+    drawCrystalParticles();
     drawFlashBurst(time);
     if (waterFall) drawWaterFall(time);
-    else drawHero(hero.x, hero.y, time, hero.facing, walking, true, running);
+    else {
+      if (crystalJump) {
+        const progress = Math.max(0, Math.min(1, (time - crystalJump.startedAt) / crystalJump.duration));
+        drawHero(hero.x, hero.y - Math.sin(progress * Math.PI) * crystalJump.height,
+          time, hero.facing, true, true, running);
+      } else {
+        drawHero(hero.x, hero.y, time, hero.facing, walking, true, running);
+      }
+    }
     ctx.restore();
+    drawGameMessage(time);
+  }
+
+  function drawGameMessage(time) {
+    if (!message || time >= messageUntil) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (messageUntil - time) * 1.8);
+    roundedRect(1440 / 2 - 190, 766, 380, 43, 8);
+    ctx.fillStyle = "rgb(10 13 24 / 82%)";
+    ctx.fill();
+    ctx.strokeStyle = activeLevel === 2
+      ? "rgb(151 178 246 / 44%)" : "rgb(221 190 122 / 30%)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "#e8d7af";
+    ctx.font = "500 12px 'DM Sans', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(message, 720, 788);
+    ctx.restore();
+  }
+
+  function drawCrystalParticles() {
+    for (const particle of crystalParticles) {
+      if (particle.life <= 0) continue;
+      const alpha = particle.life / particle.maxLife;
+      ctx.fillStyle = `hsla(${particle.hue}, 94%, 78%, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(particle.x, particle.y, particle.size * alpha, 0, Math.PI * 2);
+      ctx.fill();
+      glow(particle.x, particle.y, 13 * alpha,
+        `hsla(${particle.hue}, 94%, 76%, ALPHA)`, .2 * alpha);
+    }
   }
 
   function drawWaterFall(time) {
@@ -2208,7 +2718,7 @@
     actor = actor === "guardian" ? actor : "hero";
     if (x < radius || y < radius || x > worldMap.width - radius || y > worldMap.height - radius ||
         Math.abs(y - pathCenterY(x)) + radius > walkableHalfWidth) return true;
-    if (activeLevel === 2) return false;
+    if (activeLevel === 2) return !isLevel2SurfaceAt(x, y, radius);
     const nearby = obstacleBuckets.get(`${Math.floor(x / 150)}:${Math.floor(y / 150)}`) || [];
     for (const obstacle of nearby) {
       const combinedRadius = obstacle.radius + radius;
@@ -2496,10 +3006,30 @@
     hero.targetY = Math.max(24, Math.min(worldMap.height - 24, y));
     pendingBridgeTarget = null;
     if (activeLevel === 2) {
-      const route = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
-      hero.path = route.waypoints;
+      const blockedChallenge = crystalChallenges.find(challenge =>
+        !isBridgePassable(challenge.gear) &&
+        ((hero.x < challenge.gear.x && hero.targetX > challenge.gear.x) ||
+          (hero.x > challenge.gear.x && hero.targetX < challenge.gear.x))
+      );
+      if (blockedChallenge) {
+        const node = pigmentNodes[blockedChallenge.gearIndex];
+        pendingBridgeTarget = {
+          gearIndex: blockedChallenge.gearIndex,
+          x: hero.targetX,
+          y: hero.targetY
+        };
+        hero.targetX = node.x;
+        hero.targetY = node.y;
+        hero.path = [{ x: node.x, y: node.y }];
+        hero.pathIndex = 0;
+        showMessage(`Reach the ${node.name} stroboscope · FLASH on its pulse`);
+        return;
+      }
+      hero.path = [{ x: hero.targetX, y: hero.targetY }];
       hero.pathIndex = 0;
-      if (!route.reached) showMessage("Follow the crystal path through the kingdom");
+      if (!isLevel2SurfaceAt(hero.targetX, hero.targetY, 0)) {
+        showMessage("Aim for a floating crystal · press JUMP or SPACE");
+      }
       return;
     }
     const waterGear = gears.find(gear =>
@@ -2630,6 +3160,7 @@
     walkButton.setAttribute("aria-pressed", String(movementMode === "walk" && !holdingRun));
     runButton.setAttribute("aria-pressed", String(movementMode === "run" || holdingRun));
     runButton.classList.toggle("is-holding", holdingRun);
+    jumpButton.disabled = activeLevel !== 2 || Boolean(crystalJump) || Boolean(waterFall);
   }
 
   function setMovementMode(mode) {
@@ -3202,8 +3733,8 @@
       locationName.textContent = "THE FORBIDDEN CRYSTAL KINGDOM";
       sceneRealm.textContent = "THE CRYSTAL DEPTHS";
       sceneTime.textContent = "ANCIENT MAGIC";
-      gameHintText.textContent = "Click to explore · Hold to run · FLASH illuminates the deep";
-      objectiveText.textContent = "Explore the crystal paths";
+      gameHintText.textContent = "Click to move · JUMP / SPACE onto crystals · FLASH the wheel pulse";
+      objectiveText.textContent = "Reach each wheel · FLASH on its pulse";
       hero.x = 800;
       hero.y = pathCenterY(hero.x);
       hero.targetX = hero.x;
@@ -3211,6 +3742,10 @@
       hero.path = [];
       hero.pathIndex = 0;
       hero.facing = 1;
+      crystalJump = null;
+      crystalPlatformId = null;
+      crystalParticles = [];
+      crystalRespawn = { x: hero.x, y: hero.y };
       camera.x = Math.max(0, hero.x - 720);
       camera.y = Math.max(0, hero.y - 450);
       stamina = maxStamina;
@@ -3220,8 +3755,24 @@
       pendingBridgeTarget = null;
       waterFall = null;
       message = "";
+      flashReadyAt = elapsed;
+      gears.forEach((gear, index) => {
+        gear.angle = index * .31;
+        gear.frozenUntil = 0;
+        gear.safeUntilLeave = false;
+        gear.bridgeAngle = Math.PI / 2;
+        gear.crossingFrom = null;
+      });
+      pigmentNodes.forEach(node => {
+        node.successUntil = 0;
+        node.errorUntil = 0;
+      });
+      syncLevel2Geometry();
+      updateCrystalPlatforms(elapsed, .016);
       dangerIndicator.hidden = true;
       updateStaminaHud();
+      updateStroboscopeHud();
+      updateCrystalChallengeHud();
       startCrystalAmbience();
     } else {
       levelLabel.textContent = "LEVEL 1";
@@ -3229,6 +3780,10 @@
       sceneRealm.textContent = "THE WILDERNESS";
       sceneTime.textContent = "AFTER DUSK";
       gameHintText.textContent = "FLASH on the pulse · Follow lit lanes and current arrows · Hold to run";
+      crystalJump = null;
+      crystalPlatformId = null;
+      crystalParticles = [];
+      syncLevel2Geometry();
       lastObjectiveLabel = "";
       resetRun();
       updateProgressHud();
@@ -3242,11 +3797,6 @@
     flashReadyAt = elapsed + (flashBoostUntil > elapsed ? 4 : flashCooldown);
     flashBurst = { x: hero.x, y: hero.y, startedAt: elapsed };
     ensureAudioContext();
-    if (activeLevel === 2) {
-      playMagicalTone(560, 1080, .32, "sine");
-      updateFlashHud();
-      return;
-    }
     const guardianDistance = Math.hypot(guardian.x - hero.x, guardian.y - hero.y);
     const stunnedGuardian = guardianDistance <= flashRange;
     if (stunnedGuardian) {
@@ -3269,7 +3819,7 @@
       playMagicalTone(310, 185, .3, "sawtooth");
     } else {
       node.errorUntil = 0;
-      gear.frozenUntil = elapsed + flashDuration + bridgeLoweringDuration;
+      gear.frozenUntil = elapsed + (activeLevel === 2 ? 6.6 : flashDuration) + bridgeLoweringDuration;
       node.successUntil = gear.frozenUntil;
       gear.safeUntilLeave = isOnBridge(gear, hero.x, hero.y);
       if (pendingBridgeTarget && pendingBridgeTarget.gearIndex === node.gearIndex) {
@@ -3277,8 +3827,12 @@
         hero.targetY = pendingBridgeTarget.y;
         pendingBridgeTarget = null;
       }
-      const route = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
-      hero.path = route.waypoints;
+      if (activeLevel === 2) {
+        hero.path = [{ x: hero.targetX, y: hero.targetY }];
+      } else {
+        const route = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
+        hero.path = route.waypoints;
+      }
       hero.pathIndex = 0;
       showMessage(`Perfect pulse! ${node.name} gear lowers the bridge`);
       playMagicalTone(560, 980, .42, "sine");
@@ -3409,6 +3963,32 @@
   }
 
   function updateCrystalGame(delta) {
+    updateGears(delta);
+    syncLevel2Geometry();
+    updateCrystalPlatforms(elapsed, delta);
+    updateCrystalParticles(delta);
+
+    if (waterFall) {
+      if (elapsed - waterFall.startedAt >= .75) {
+        hero.x = waterFall.respawnX;
+        hero.y = waterFall.respawnY;
+        hero.targetX = hero.x;
+        hero.targetY = hero.y;
+        hero.path = [];
+        hero.pathIndex = 0;
+        waterFall = null;
+        crystalPlatformId = null;
+        updateMovementHud();
+        showMessage("Elara lands safely · time the next jump");
+      } else {
+        walking = false;
+        running = false;
+        updateCrystalCamera(delta);
+        updateCrystalAmbience();
+        return;
+      }
+    }
+
     if (pointerHoldEligible && !dragMoved && !pointerHoldRunning &&
         pointerDownAt !== null && elapsed - pointerDownAt >= .35) {
       pointerHoldRunning = true;
@@ -3416,34 +3996,73 @@
     }
     walking = false;
     running = (movementMode === "run" || pointerHoldRunning) && stamina > 0;
-    const waypoint = hero.path[hero.pathIndex];
-    if (waypoint) {
-      const dx = waypoint.x - hero.x;
-      const dy = waypoint.y - hero.y;
-      const distance = Math.hypot(dx, dy);
-      if (distance > 1) {
-        const step = Math.min(distance, (running ? heroRunSpeed : heroSpeed) * delta);
-        const nextX = hero.x + dx / distance * step;
-        const nextY = hero.y + dy / distance * step;
-        if (!isBlockedAt(nextX, nextY, 18, "hero")) {
-          hero.x = nextX;
-          hero.y = nextY;
-          if (Math.abs(dx) > .05) hero.facing = Math.sign(dx);
-          walking = true;
+    if (crystalJump) {
+      const progress = Math.min(1, (elapsed - crystalJump.startedAt) / crystalJump.duration);
+      const eased = progress * progress * (3 - 2 * progress);
+      hero.x = crystalJump.startX + (crystalJump.endX - crystalJump.startX) * eased;
+      hero.y = crystalJump.startY + (crystalJump.endY - crystalJump.startY) * eased;
+      if (Math.abs(crystalJump.endX - crystalJump.startX) > 1) {
+        hero.facing = Math.sign(crystalJump.endX - crystalJump.startX);
+      }
+      walking = true;
+      if (progress >= 1) {
+        const landingPlatform = crystalPlatforms.find(platform =>
+          platform.id === crystalJump.platformId
+        );
+        const continueTarget = crystalJump.continueTarget;
+        const landingX = landingPlatform ? landingPlatform.x : crystalJump.endX;
+        const landingY = landingPlatform ? landingPlatform.y : crystalJump.endY;
+        crystalJump = null;
+        hero.x = landingX;
+        hero.y = landingY;
+        updateMovementHud();
+        if (isLevel2SurfaceAt(hero.x, hero.y, 0)) {
+          updateCrystalSupport();
+          burstAt(hero.x, hero.y, 198);
+          if (continueTarget &&
+              Math.hypot(hero.targetX - hero.x, hero.targetY - hero.y) > 24) {
+            hero.path = [{ x: hero.targetX, y: hero.targetY }];
+            hero.pathIndex = 0;
+          } else {
+            hero.targetX = hero.x;
+            hero.targetY = hero.y;
+          }
         } else {
-          hero.path = [];
-          hero.pathIndex = 0;
+          beginCrystalFall();
         }
       }
-      if (Math.hypot(waypoint.x - hero.x, waypoint.y - hero.y) < 4) {
-        hero.x = waypoint.x;
-        hero.y = waypoint.y;
-        hero.pathIndex++;
-        if (hero.pathIndex >= hero.path.length) {
-          hero.path = [];
-          hero.pathIndex = 0;
+    } else {
+      const waypoint = hero.path[hero.pathIndex];
+      if (waypoint) {
+        const dx = waypoint.x - hero.x;
+        const dy = waypoint.y - hero.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance > 1) {
+          const step = Math.min(distance, (running ? heroRunSpeed : heroSpeed) * delta);
+          const nextX = hero.x + dx / distance * step;
+          const nextY = hero.y + dy / distance * step;
+          if (!isBlockedAt(nextX, nextY, 18, "hero")) {
+            hero.x = nextX;
+            hero.y = nextY;
+            if (Math.abs(dx) > .05) hero.facing = Math.sign(dx);
+            walking = true;
+          } else {
+            hero.path = [];
+            hero.pathIndex = 0;
+            showMessage("Gap ahead · jump onto the moving crystal");
+          }
+        }
+        if (Math.hypot(waypoint.x - hero.x, waypoint.y - hero.y) < 4) {
+          hero.x = waypoint.x;
+          hero.y = waypoint.y;
+          hero.pathIndex++;
+          if (hero.pathIndex >= hero.path.length) {
+            hero.path = [];
+            hero.pathIndex = 0;
+          }
         }
       }
+      updateCrystalSupport();
     }
     if (walking && running) {
       stamina = Math.max(0, stamina - staminaDrainRate * delta);
@@ -3453,8 +4072,31 @@
     updateStaminaHud();
     updateFlashHud();
     dangerIndicator.hidden = true;
+    updateStroboscopeHud();
+    updateCrystalChallengeHud();
     updateCrystalAmbience();
 
+    updateCrystalCamera(delta);
+  }
+
+  function updateCrystalChallengeHud() {
+    let nearest = crystalChallenges[0];
+    for (const challenge of crystalChallenges) {
+      if (Math.abs(challenge.gear.x - hero.x) < Math.abs(nearest.gear.x - hero.x)) {
+        nearest = challenge;
+      }
+    }
+    const gear = nearest.gear;
+    if (isBridgePassable(gear)) {
+      bridgeStatus.textContent = `STABLE · WHEEL ${gear.label}`;
+    } else if (gear.frozenUntil > elapsed) {
+      bridgeStatus.textContent = `LOWERING · WHEEL ${gear.label}`;
+    } else {
+      bridgeStatus.textContent = `ROTATING · WHEEL ${gear.label}`;
+    }
+  }
+
+  function updateCrystalCamera(delta) {
     const cameraX = Math.max(0, Math.min(worldMap.width - 1440, hero.x - 720));
     const cameraY = Math.max(0, Math.min(worldMap.height - 900, hero.y - 450));
     const smoothing = 1 - Math.exp(-7 * delta);
@@ -3829,6 +4471,7 @@
 
   function enterGame() {
     activeLevel = 1;
+    syncLevel2Geometry();
     stopCrystalAmbience();
     gameScreen.classList.remove("level-two");
     levelSelectScreen.hidden = true;
@@ -3858,6 +4501,7 @@
 
   function restartGame() {
     activeLevel = 1;
+    syncLevel2Geometry();
     stopCrystalAmbience();
     gameScreen.classList.remove("level-two");
     scene = "game";
@@ -3906,6 +4550,11 @@
     if (event.target === modal) modal.hidden = true;
   });
   document.addEventListener("keydown", event => {
+    if (scene === "game" && activeLevel === 2 && event.code === "Space" && !event.repeat) {
+      event.preventDefault();
+      jumpCrystalHero();
+      return;
+    }
     if (scene === "game" && !event.repeat && event.key.toLowerCase() === "f") {
       event.preventDefault();
       activateFlash();
@@ -3919,6 +4568,7 @@
   flashButton.addEventListener("click", activateFlash);
   walkButton.addEventListener("click", () => setMovementMode("walk"));
   runButton.addEventListener("click", () => setMovementMode("run"));
+  jumpButton.addEventListener("click", jumpCrystalHero);
   document.addEventListener("pointerdown", event => {
     const target = event.target instanceof Element ? event.target : null;
     if (scene !== "game" || event.button !== 0 || !target ||
