@@ -23,6 +23,16 @@
   const bridgeProgress = document.getElementById("bridge-progress");
   const bridgeStatus = document.getElementById("bridge-status");
   const prismCountLabel = document.getElementById("prism-count");
+  const scoreCountLabel = document.getElementById("score-count");
+  const diamondCountLabel = document.getElementById("diamond-count");
+  const trialProgressLabel = document.getElementById("trial-progress");
+  const boosterStatus = document.getElementById("booster-status");
+  const boosterLabel = document.getElementById("booster-label");
+  const completionScreen = document.getElementById("completion-screen");
+  const finalScoreLabel = document.getElementById("final-score");
+  const finalDiamondsLabel = document.getElementById("final-diamonds");
+  const finalBonusesLabel = document.getElementById("final-bonuses");
+  const completionReturnButton = document.getElementById("completion-return");
   const staminaLabel = document.getElementById("stamina-label");
   const staminaFill = document.getElementById("stamina-fill");
   const staminaTrack = document.getElementById("stamina-track");
@@ -97,8 +107,8 @@
     x,
     label: ["I", "II", "III"][i],
     y: pathCenterY(x),
-    radius: 48,
-    teeth: 12,
+    radius: i === 2 ? 56 : 48,
+    teeth: i === 2 ? 16 : 12,
     angle: i * .31,
     speed: (i % 2 ? -1 : 1) * (1.55 + i * .12),
     gateHalfWidth: 132,
@@ -144,6 +154,41 @@
       collectedAt: 0
     };
   }));
+  const vineGates = [1900, 3340, 3930].map((x, index) => ({
+    id: `vine-gate-${index + 1}`,
+    x,
+    y: pathCenterY(x),
+    safeOffset: index % 2 ? -170 : 170,
+    safeHalfWidth: 68,
+    halfWidth: 20,
+    cycle: 9,
+    openDuration: 3,
+    phaseOffset: index * 2.7,
+    crossingFrom: null,
+    crossed: false
+  }));
+  const currentZones = [2250, 3690].map((x, index) => ({
+    id: `reversing-current-${index + 1}`,
+    x,
+    y: pathCenterY(x),
+    halfWidth: 135,
+    safeOffset: index % 2 ? 170 : -170,
+    safeHalfWidth: 86,
+    period: 7.5,
+    phaseOffset: index * 1.65,
+    crossingFrom: null,
+    crossed: false,
+    direction: 1
+  }));
+  const diamonds = [];
+  const diamondTrails = [];
+  const treasureChests = [];
+  const goldenButterflies = [];
+  const temporaryBoosters = [];
+  const completedTrails = new Set();
+  const collectedChestIds = new Set();
+  const collectedButterflyIds = new Set();
+  const collectedBoosterIds = new Set();
   const checkpoints = [1450, 2450, 3450, 4550].map((x, index) => ({
     id: `checkpoint-${index + 1}`,
     x,
@@ -178,6 +223,13 @@
   let message = "";
   let messageUntil = 0;
   let collectedPrismCount = 0;
+  let score = 0;
+  let bonusPoints = 0;
+  let diamondPoints = 0;
+  let collectedDiamondCount = 0;
+  let flashBoostUntil = 0;
+  let staminaBoostUntil = 0;
+  let completionStartedAt = 0;
   let prismEffects = [];
   let rewardBurstUntil = 0;
   let lastObjectiveLabel = "";
@@ -552,6 +604,117 @@
         }
       }
     }
+  }
+
+  function isSafeRewardSite(x, y) {
+    if (x < 100 || x > worldMap.width - 100 ||
+        Math.abs(y - pathCenterY(x)) > walkableHalfWidth - 30) return false;
+    if (gears.some(gear => Math.abs(x - gear.x) < gear.gateHalfWidth + 34)) return false;
+    const nearby = obstacleBuckets.get(`${Math.floor(x / 150)}:${Math.floor(y / 150)}`) || [];
+    return !nearby.some(obstacle =>
+      Math.hypot(x - obstacle.x, y - obstacle.y) < obstacle.radius + 32
+    );
+  }
+
+  function addDiamondTrail(id, positions) {
+    const trail = { id, diamonds: [], color: "#77d9ff" };
+    const values = [
+      { color: "blue", points: 10, hue: 198 },
+      { color: "violet", points: 20, hue: 278 },
+      { color: "gold", points: 50, hue: 45 }
+    ];
+    for (const [index, position] of positions.entries()) {
+      const [x, y] = position;
+      if (!isSafeRewardSite(x, y)) continue;
+      const value = index % 8 === 0 ? values[2] : index % 3 === 0 ? values[1] : values[0];
+      const diamond = {
+        id: `${id}-diamond-${index + 1}`,
+        trailId: id,
+        x,
+        y,
+        color: value.color,
+        points: value.points,
+        hue: value.hue,
+        collected: false,
+        collectedAt: 0
+      };
+      trail.diamonds.push(diamond);
+      diamonds.push(diamond);
+    }
+    if (trail.diamonds.length) diamondTrails.push(trail);
+  }
+
+  function buildRewards() {
+    const mainRoutes = [
+      [360, 920], [1250, 1740], [2050, 2540], [2860, 3260],
+      [3440, 3590], [3790, 4130], [4430, 4630]
+    ];
+    mainRoutes.forEach(([start, end], routeIndex) => {
+      const positions = [];
+      for (let x = start; x <= end; x += 112) {
+        positions.push([x, pathCenterY(x) + Math.sin(x / 73) * 23]);
+      }
+      addDiamondTrail(`trail-main-${routeIndex + 1}`, positions);
+    });
+
+    gears.forEach((gear, index) => {
+      [-1, 1].forEach((side, sideIndex) => {
+        const positions = [];
+        for (let step = 0; step < 6; step++) {
+          const x = gear.x + side * (190 + step * 44);
+          const curve = 96 + Math.sin((step / 5) * Math.PI) * 48;
+          positions.push([x, pathCenterY(x) + side * curve]);
+        }
+        addDiamondTrail(`trail-gear-${index + 1}-${sideIndex + 1}`, positions);
+      });
+    });
+
+    vineGates.forEach((gate, index) => {
+      const positions = [];
+      for (let step = 0; step < 5; step++) {
+        const x = gate.x - 112 + step * 56;
+        const side = Math.sign(gate.safeOffset);
+        const curve = Math.abs(gate.safeOffset) - 25 + Math.sin(step * .85) * 17;
+        positions.push([x, pathCenterY(x) + side * curve]);
+      }
+      addDiamondTrail(`trail-vine-${index + 1}`, positions);
+    });
+
+    const chestSites = [
+      [1740, -218], [3160, 218], [4050, -220]
+    ];
+    chestSites.forEach(([x, offset], index) => {
+      const y = pathCenterY(x) + offset;
+      if (isSafeRewardSite(x, y)) {
+        treasureChests.push({ id: `forest-chest-${index + 1}`, x, y, collected: false });
+      }
+    });
+
+    const butterflySites = [[2380, 205], [3600, -205], [4480, 205]];
+    butterflySites.forEach(([x, offset], index) => {
+      const y = pathCenterY(x) + offset;
+      if (isSafeRewardSite(x, y)) {
+        goldenButterflies.push({
+          id: `golden-butterfly-${index + 1}`,
+          x, y, baseX: x, baseY: y, phase: index * 2.4, collected: false
+        });
+      }
+    });
+
+    const boosterSites = [
+      { x: 2080, offset: -205, kind: "flash" },
+      { x: 3570, offset: 205, kind: "stamina" },
+      { x: 4070, offset: 195, kind: "flash" }
+    ];
+    boosterSites.forEach((site, index) => {
+      const y = pathCenterY(site.x) + site.offset;
+      if (isSafeRewardSite(site.x, y)) {
+        temporaryBoosters.push({
+          id: `forest-booster-${index + 1}`,
+          x: site.x, y, kind: site.kind, collected: false
+        });
+      }
+    });
   }
 
   function drawWorldGround() {
@@ -936,6 +1099,21 @@
     const top = centerY - walkableHalfWidth + 12;
     const bottom = centerY + walkableHalfWidth - 12;
     ctx.save();
+    for (const side of [-1, 1]) {
+      const padX = gear.x + side * (bridgeHalfLength + 42);
+      glow(padX, centerY, 52, "rgba(133, 225, 148, ALPHA)", .22);
+      ctx.fillStyle = "rgb(64 113 76 / 75%)";
+      ctx.beginPath();
+      ctx.ellipse(padX, centerY, 42, 78, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgb(181 238 163 / 70%)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.ellipse(padX, centerY, 34, 68, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.strokeStyle = frozen ? "rgb(115 255 176 / 84%)" : "rgb(242 103 104 / 82%)";
     ctx.lineWidth = frozen ? 3 : 6;
     ctx.shadowColor = frozen ? "#8affb1" : "#fc6a69";
@@ -1110,6 +1288,189 @@
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+  }
+
+  function drawTrialHazards(time) {
+    for (const gate of vineGates) {
+      const open = isVineGateOpen(gate, elapsed);
+      const center = pathCenterY(gate.x);
+      const laneY = center + gate.safeOffset;
+      ctx.save();
+      ctx.strokeStyle = open ? "rgb(123 216 160 / 48%)" : "rgb(95 145 87 / 75%)";
+      ctx.lineWidth = open ? 5 : 8;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(gate.x, center - 225);
+      ctx.bezierCurveTo(gate.x - 26, center - 100, gate.x + 24, center + 100, gate.x, center + 225);
+      ctx.moveTo(gate.x - 8, center - 225);
+      ctx.bezierCurveTo(gate.x + 33, center - 95, gate.x - 30, center + 100, gate.x + 7, center + 225);
+      ctx.stroke();
+      if (!open) {
+        ctx.strokeStyle = "rgb(139 191 103 / 74%)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(gate.x - 12, laneY - 94);
+        ctx.bezierCurveTo(gate.x + 35, laneY - 38, gate.x - 30, laneY + 38, gate.x + 10, laneY + 94);
+        ctx.stroke();
+      }
+      ctx.setLineDash([6, 8]);
+      ctx.strokeStyle = "rgb(179 241 166 / 74%)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(gate.x - 98, laneY);
+      ctx.lineTo(gate.x + 98, laneY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      glow(gate.x, laneY, 42, "rgba(133, 225, 148, ALPHA)", .2 + Math.sin(time * 3 + gate.x) * .04);
+      ctx.restore();
+    }
+
+    for (const current of currentZones) {
+      const center = pathCenterY(current.x);
+      const flow = Math.sin((elapsed + current.phaseOffset) * Math.PI * 2 / current.period);
+      current.direction = flow >= 0 ? 1 : -1;
+      const laneY = center + current.safeOffset;
+      ctx.save();
+      ctx.fillStyle = "rgba(60, 142, 167, .11)";
+      ctx.fillRect(current.x - current.halfWidth, center - 236, current.halfWidth * 2, 472);
+      ctx.strokeStyle = "rgba(103, 207, 220, .45)";
+      ctx.lineWidth = 2;
+      for (let row = -2; row <= 2; row++) {
+        const y = center + row * 74 + Math.sin(time * 2 + row) * 5;
+        ctx.beginPath();
+        ctx.moveTo(current.x - current.halfWidth + 8, y);
+        ctx.bezierCurveTo(current.x - 35, y - flow * 18, current.x + 35, y + flow * 18,
+          current.x + current.halfWidth - 8, y);
+        ctx.stroke();
+      }
+      const arrowX = current.x + Math.sin(time * 2.4) * 18;
+      const arrowY = center + current.direction * (28 + Math.sin(time * 2) * 12);
+      ctx.strokeStyle = "rgb(166 240 235 / 88%)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(arrowX, arrowY - current.direction * 17);
+      ctx.lineTo(arrowX, arrowY + current.direction * 17);
+      ctx.moveTo(arrowX - 7, arrowY + current.direction * 9);
+      ctx.lineTo(arrowX, arrowY + current.direction * 17);
+      ctx.lineTo(arrowX + 7, arrowY + current.direction * 9);
+      ctx.stroke();
+      ctx.setLineDash([5, 8]);
+      ctx.strokeStyle = "rgb(175 237 176 / 76%)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(current.x - current.halfWidth + 12, laneY);
+      ctx.lineTo(current.x + current.halfWidth - 12, laneY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      glow(current.x, laneY, 36, "rgba(142, 226, 154, ALPHA)", .18);
+      ctx.restore();
+    }
+  }
+
+  function drawDiamondTrails() {
+    ctx.save();
+    for (const trail of diamondTrails) {
+      ctx.strokeStyle = `hsla(${trail.diamonds[0].hue}, 88%, 70%, .23)`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      let drawing = false;
+      for (let index = 0; index < trail.diamonds.length; index++) {
+        const diamond = trail.diamonds[index];
+        if (index && Math.hypot(
+          diamond.x - trail.diamonds[index - 1].x,
+          diamond.y - trail.diamonds[index - 1].y
+        ) > 170) drawing = false;
+        if (!drawing) {
+          ctx.moveTo(diamond.x, diamond.y);
+          drawing = true;
+        } else {
+          ctx.lineTo(diamond.x, diamond.y);
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawDiamond(diamond, time) {
+    if (diamond.collected) {
+      const progress = (time - diamond.collectedAt) / .55;
+      if (progress < 0 || progress >= 1) return;
+      ctx.save();
+      ctx.globalAlpha = 1 - progress;
+      glow(diamond.x, diamond.y - progress * 26, 28 * (1 - progress),
+        `hsla(${diamond.hue}, 95%, 72%, ALPHA)`, .32 * (1 - progress));
+      ctx.restore();
+      return;
+    }
+    const bob = Math.sin(time * 3.2 + diamond.x * .02) * 4;
+    glow(diamond.x, diamond.y + bob, 27,
+      `hsla(${diamond.hue}, 94%, 68%, ALPHA)`, .2);
+    ctx.save();
+    ctx.translate(diamond.x, diamond.y + bob);
+    ctx.rotate(Math.PI / 4 + Math.sin(time * 1.5 + diamond.x) * .08);
+    ctx.fillStyle = `hsl(${diamond.hue}, 94%, 74%)`;
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.lineTo(7, -2);
+    ctx.lineTo(5, 6);
+    ctx.lineTo(0, 9);
+    ctx.lineTo(-5, 6);
+    ctx.lineTo(-7, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgb(255 255 255 / 84%)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawTreasureChest(chest, time) {
+    if (chest.collected) return;
+    const bob = Math.sin(time * 2 + chest.x) * 2;
+    glow(chest.x, chest.y - 5 + bob, 38, "rgba(255, 202, 91, ALPHA)", .24);
+    ctx.save();
+    ctx.translate(chest.x, chest.y + bob);
+    ctx.fillStyle = "#513321";
+    ctx.fillRect(-14, -3, 28, 16);
+    ctx.fillStyle = "#a76b37";
+    ctx.fillRect(-14, -5, 28, 7);
+    ctx.fillStyle = "#e0b75f";
+    ctx.fillRect(-3, -4, 6, 14);
+    ctx.strokeStyle = "rgb(255 226 153 / 78%)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-14, -5, 28, 18);
+    ctx.restore();
+  }
+
+  function drawGoldenButterfly(butterfly, time) {
+    if (butterfly.collected) return;
+    const flutter = Math.sin(time * 13 + butterfly.phase) * 7;
+    glow(butterfly.x, butterfly.y, 36, "rgba(255, 218, 111, ALPHA)", .25);
+    ctx.save();
+    ctx.translate(butterfly.x, butterfly.y);
+    ctx.fillStyle = "#ffe69b";
+    ctx.beginPath();
+    ctx.ellipse(-5, -2, 6, 4 + flutter * .35, -.45, 0, Math.PI * 2);
+    ctx.ellipse(5, -2, 6, 4 - flutter * .35, .45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBooster(booster, time) {
+    if (booster.collected) return;
+    const hue = booster.kind === "flash" ? 276 : 145;
+    const bob = Math.sin(time * 2.8 + booster.x) * 4;
+    glow(booster.x, booster.y + bob, 33, `hsla(${hue}, 90%, 70%, ALPHA)`, .27);
+    ctx.fillStyle = `hsl(${hue}, 85%, 73%)`;
+    ctx.beginPath();
+    ctx.arc(booster.x, booster.y + bob, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#18202a";
+    ctx.font = "700 9px 'DM Sans', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(booster.kind === "flash" ? "F" : "+", booster.x, booster.y + bob);
   }
 
   function drawPrismEffects() {
@@ -1331,6 +1692,8 @@
     ctx.translate(-camera.x, -camera.y);
     drawWorldGround();
     drawWorldPath(time);
+    drawDiamondTrails();
+    drawTrialHazards(time);
     drawStroboscopeNetwork(time);
     for (const gear of gears) {
       if (gear.x > camera.x - 100 && gear.x < camera.x + 1540 &&
@@ -1381,6 +1744,22 @@
         drawPrism(prism, time);
       }
     }
+    for (const diamond of diamonds) {
+      if (diamond.x > camera.x - 50 && diamond.x < camera.x + 1490 &&
+          diamond.y > camera.y - 50 && diamond.y < camera.y + 950) drawDiamond(diamond, time);
+    }
+    for (const chest of treasureChests) {
+      if (chest.x > camera.x - 50 && chest.x < camera.x + 1490 &&
+          chest.y > camera.y - 50 && chest.y < camera.y + 950) drawTreasureChest(chest, time);
+    }
+    for (const butterfly of goldenButterflies) {
+      if (butterfly.x > camera.x - 60 && butterfly.x < camera.x + 1500 &&
+          butterfly.y > camera.y - 60 && butterfly.y < camera.y + 960) drawGoldenButterfly(butterfly, time);
+    }
+    for (const booster of temporaryBoosters) {
+      if (booster.x > camera.x - 50 && booster.x < camera.x + 1490 &&
+          booster.y > camera.y - 50 && booster.y < camera.y + 950) drawBooster(booster, time);
+    }
     for (const owl of owls) {
       if (owl.x > camera.x - 80 && owl.x < camera.x + 1520 &&
           owl.y > camera.y - 100 && owl.y < camera.y + 980) drawOwl(owl.x, owl.y, time);
@@ -1421,6 +1800,11 @@
       Math.abs(y - pathCenterY(gear.x)) <= walkableHalfWidth - radius;
   }
 
+  function isVineGateOpen(gate, time) {
+    const phase = ((time + gate.phaseOffset) % gate.cycle + gate.cycle) % gate.cycle;
+    return phase < gate.openDuration;
+  }
+
   function isBlockedAt(x, y, radius, actor) {
     radius = radius === undefined ? 18 : radius;
     actor = actor === "guardian" ? actor : "hero";
@@ -1432,6 +1816,20 @@
       const dx = x - obstacle.x;
       const dy = y - obstacle.y;
       if (dx * dx + dy * dy < combinedRadius * combinedRadius) return true;
+    }
+    for (const gate of vineGates) {
+      if (isVineGateOpen(gate, elapsed) ||
+          Math.abs(x - gate.x) > gate.halfWidth + radius) continue;
+      const safeLaneY = pathCenterY(gate.x) + gate.safeOffset;
+      if (Math.abs(y - safeLaneY) > gate.safeHalfWidth - radius) return true;
+    }
+    for (const current of currentZones) {
+      if (Math.abs(x - current.x) > current.halfWidth + radius) continue;
+      const flow = Math.abs(Math.sin(
+        (elapsed + current.phaseOffset) * Math.PI * 2 / current.period
+      ));
+      const safeLaneY = pathCenterY(current.x) + current.safeOffset;
+      if (flow > .82 && Math.abs(y - safeLaneY) > current.safeHalfWidth - radius) return true;
     }
     if (actor === "guardian") {
       for (const lantern of lanterns) {
@@ -1802,9 +2200,10 @@
 
   function updateFlashHud() {
     const remaining = Math.max(0, flashReadyAt - elapsed);
+    const activeCooldown = flashBoostUntil > elapsed ? 4 : flashCooldown;
     const roundedRemaining = Math.ceil(remaining * 10) / 10;
     const label = roundedRemaining > 0 ? `${roundedRemaining.toFixed(1)}s` : "READY";
-    const progress = `${Math.round((1 - remaining / flashCooldown) * 100)}%`;
+    const progress = `${Math.round((1 - remaining / activeCooldown) * 100)}%`;
     flashButton.disabled = remaining > 0;
     if (label !== flashStatusLabel) {
       flashStatus.textContent = label;
@@ -1893,9 +2292,31 @@
           gear.crossed = true;
           showMessage(`Bridge ${gear.label} crossed safely`);
           playMagicalTone(430, 760, .3, "triangle");
+          awardPoints(100, true);
+          saveSessionProgress();
           if (gears.every(item => item.crossed)) awardMoonseedGift();
         }
         gear.crossingFrom = null;
+      }
+    }
+    for (const obstacle of [...vineGates, ...currentZones]) {
+      const halfWidth = obstacle.halfWidth;
+      if (obstacle.crossingFrom === null && Math.abs(hero.x - obstacle.x) <= halfWidth) {
+        obstacle.crossingFrom = hero.x < obstacle.x ? -1 : 1;
+      } else if (obstacle.crossingFrom !== null && Math.abs(hero.x - obstacle.x) > halfWidth + 18) {
+        const passed = obstacle.crossingFrom < 0
+          ? hero.x > obstacle.x + halfWidth + 18
+          : hero.x < obstacle.x - halfWidth - 18;
+        if (passed && !obstacle.crossed) {
+          obstacle.crossed = true;
+          showMessage(obstacle.id.startsWith("vine")
+            ? "Vine gate passed · the forest path remembers"
+            : "Reversing current crossed safely");
+          playMagicalTone(obstacle.id.startsWith("vine") ? 480 : 390,
+            obstacle.id.startsWith("vine") ? 790 : 670, .28, "triangle");
+          saveSessionProgress();
+        }
+        obstacle.crossingFrom = null;
       }
     }
   }
@@ -1945,18 +2366,61 @@
   function updateProgressHud() {
     const reached = checkpoints.reduce((count, checkpoint) => count + (checkpoint.reached ? 1 : 0), 0);
     const label = `${reached} / ${checkpoints.length}`;
-    const crossed = gears.findIndex(gear => !gear.crossed);
-    const objective = gateReached
-      ? "Moonlit Gate reached · Forest is open"
-      : crossed >= 0
-      ? `Cross bridge ${crossed + 1} · reach ${pigmentNodes[crossed].name} node`
-      : reached < checkpoints.length
-      ? `Reach checkpoint ${reached + 1}`
-      : "Reach the Moonlit Gate";
+    const trialCount = vineGates.filter(gate => gate.crossed).length +
+      currentZones.filter(current => current.crossed).length;
+    trialProgressLabel.textContent = `${trialCount} / ${vineGates.length + currentZones.length}`;
+    const nextTask = [
+      ...gears.filter(gear => !gear.crossed).map((gear, index) => ({
+        x: gear.x, type: "gear", gear, index: gears.indexOf(gear)
+      })),
+      ...vineGates.filter(gate => !gate.crossed).map(gate => ({ x: gate.x, type: "vine", gate })),
+      ...currentZones.filter(current => !current.crossed).map(current => ({
+        x: current.x, type: "current", current
+      }))
+    ].filter(task => task.x >= hero.x - 30).sort((a, b) => a.x - b.x)[0];
+    let objective;
+    if (gateReached) objective = "Moonlit Gate open · Level 1 complete";
+    else if (nextTask && nextTask.type === "gear") {
+      const node = pigmentNodes[nextTask.index];
+      objective = `Cross bridge ${nextTask.index + 1} · follow the ${node.name} node`;
+    } else if (nextTask && nextTask.type === "vine") {
+      objective = isVineGateOpen(nextTask.gate, elapsed)
+        ? "Vine gate open · cross before it closes"
+        : "Vine gate closed · use the glowing safe lane";
+    } else if (nextTask && nextTask.type === "current") {
+      objective = `Reversing current ahead · safe lane or calm flow`;
+    } else if (reached < checkpoints.length) {
+      objective = `Reach checkpoint ${reached + 1}`;
+    } else objective = "Open the Moonlit Gate";
     if (objective !== lastObjectiveLabel) objectiveText.textContent = objective;
     if (label !== lastCheckpointLabel) checkpointProgress.textContent = label;
     lastObjectiveLabel = objective;
     lastCheckpointLabel = label;
+  }
+
+  function awardPoints(points, isBonus) {
+    score += points;
+    if (isBonus) bonusPoints += points;
+    scoreCountLabel.textContent = String(score);
+  }
+
+  function updateScoreHud() {
+    scoreCountLabel.textContent = String(score);
+    diamondCountLabel.textContent = `${collectedDiamondCount} / ${diamonds.length}`;
+  }
+
+  function updateBoosterHud() {
+    const flashRemaining = Math.max(0, flashBoostUntil - elapsed);
+    const staminaRemaining = Math.max(0, staminaBoostUntil - elapsed);
+    if (!flashRemaining && !staminaRemaining) {
+      boosterStatus.hidden = true;
+      return;
+    }
+    boosterStatus.hidden = false;
+    const active = [];
+    if (flashRemaining) active.push(`FLASH ${Math.ceil(flashRemaining)}s`);
+    if (staminaRemaining) active.push(`STAMINA ${Math.ceil(staminaRemaining)}s`);
+    boosterLabel.textContent = active.join(" · ");
   }
 
   function updatePrismHud() {
@@ -1981,6 +2445,16 @@
     const progress = {
       collectedPrismIds: prisms.filter(prism => prism.collected).map(prism => prism.id),
       reachedCheckpointIds: checkpoints.filter(checkpoint => checkpoint.reached).map(checkpoint => checkpoint.id),
+      crossedGearIds: gears.filter(gear => gear.crossed).map(gear => gear.label),
+      crossedVineGateIds: vineGates.filter(gate => gate.crossed).map(gate => gate.id),
+      crossedCurrentIds: currentZones.filter(current => current.crossed).map(current => current.id),
+      collectedDiamondIds: diamonds.filter(diamond => diamond.collected).map(diamond => diamond.id),
+      completedTrailIds: [...completedTrails],
+      collectedChestIds: [...collectedChestIds],
+      collectedButterflyIds: [...collectedButterflyIds],
+      collectedBoosterIds: [...collectedBoosterIds],
+      score,
+      bonusPoints,
       gateReached
     };
     try {
@@ -2012,12 +2486,36 @@
       console.warn("Saved forest progress has an unexpected format.");
       return;
     }
-    const collectedIds = new Set(progress.collectedPrismIds.filter(id => typeof id === "string"));
-    const checkpointIds = new Set(progress.reachedCheckpointIds.filter(id => typeof id === "string"));
+    const asStringSet = value => new Set(
+      Array.isArray(value) ? value.filter(id => typeof id === "string") : []
+    );
+    const collectedIds = asStringSet(progress.collectedPrismIds);
+    const checkpointIds = asStringSet(progress.reachedCheckpointIds);
     prisms.forEach(prism => { prism.collected = collectedIds.has(prism.id); });
     checkpoints.forEach(checkpoint => { checkpoint.reached = checkpointIds.has(checkpoint.id); });
+    gears.forEach(gear => { gear.crossed = asStringSet(progress.crossedGearIds).has(gear.label); });
+    vineGates.forEach(gate => { gate.crossed = asStringSet(progress.crossedVineGateIds).has(gate.id); });
+    currentZones.forEach(current => { current.crossed = asStringSet(progress.crossedCurrentIds).has(current.id); });
+    const diamondIds = asStringSet(progress.collectedDiamondIds);
+    diamonds.forEach(diamond => { diamond.collected = diamondIds.has(diamond.id); });
+    asStringSet(progress.completedTrailIds).forEach(id => completedTrails.add(id));
+    asStringSet(progress.collectedChestIds).forEach(id => collectedChestIds.add(id));
+    asStringSet(progress.collectedButterflyIds).forEach(id => collectedButterflyIds.add(id));
+    asStringSet(progress.collectedBoosterIds).forEach(id => collectedBoosterIds.add(id));
+    treasureChests.forEach(chest => { chest.collected = collectedChestIds.has(chest.id); });
+    goldenButterflies.forEach(butterfly => { butterfly.collected = collectedButterflyIds.has(butterfly.id); });
+    temporaryBoosters.forEach(booster => { booster.collected = collectedBoosterIds.has(booster.id); });
     collectedPrismCount = prisms.filter(prism => prism.collected).length;
-    gateReached = progress.gateReached === true;
+    collectedDiamondCount = diamonds.filter(diamond => diamond.collected).length;
+    diamondPoints = diamonds.filter(diamond => diamond.collected)
+      .reduce((total, diamond) => total + diamond.points, 0);
+    score = Number.isFinite(progress.score) ? Math.max(0, progress.score) : diamondPoints;
+    bonusPoints = Number.isFinite(progress.bonusPoints) ? Math.max(0, progress.bonusPoints) : 0;
+    const trialStatePresent = Array.isArray(progress.crossedGearIds) &&
+      Array.isArray(progress.crossedVineGateIds) && Array.isArray(progress.crossedCurrentIds);
+    gateReached = progress.gateReached === true && trialStatePresent &&
+      gears.every(gear => gear.crossed) && vineGates.every(gate => gate.crossed) &&
+      currentZones.every(current => current.crossed);
   }
 
   function ensureAudioContext() {
@@ -2089,27 +2587,136 @@
     prismEffects = prismEffects.filter(particle => particle.life > 0);
   }
 
+  function burstAt(x, y, hue) {
+    for (let index = 0; index < 12; index++) {
+      const angle = index * 2.399;
+      const speed = 26 + index % 4 * 10;
+      prismEffects.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 16,
+        hue: (hue + index * 11) % 360,
+        size: 2 + index % 3,
+        life: .8,
+        maxLife: .8
+      });
+    }
+  }
+
+  function updateRewards() {
+    for (const diamond of diamonds) {
+      if (diamond.collected || Math.hypot(hero.x - diamond.x, hero.y - diamond.y) > 25) continue;
+      diamond.collected = true;
+      diamond.collectedAt = elapsed;
+      collectedDiamondCount++;
+      diamondPoints += diamond.points;
+      score += diamond.points;
+      scoreCountLabel.textContent = String(score);
+      diamondCountLabel.textContent = `${collectedDiamondCount} / ${diamonds.length}`;
+      burstAt(diamond.x, diamond.y, diamond.hue);
+      const trail = diamondTrails.find(item => item.id === diamond.trailId);
+      if (trail && trail.diamonds.every(item => item.collected) && !completedTrails.has(trail.id)) {
+        completedTrails.add(trail.id);
+        awardPoints(50, true);
+        showMessage(`Diamond trail complete · +50 bonus`);
+      } else {
+        showMessage(`${diamond.color[0].toUpperCase()}${diamond.color.slice(1)} diamond · +${diamond.points}`);
+      }
+      playMagicalTone(670, 1080, .2, "sine");
+      saveSessionProgress();
+    }
+
+    for (const chest of treasureChests) {
+      if (chest.collected || Math.hypot(hero.x - chest.x, hero.y - chest.y) > 34) continue;
+      chest.collected = true;
+      collectedChestIds.add(chest.id);
+      awardPoints(75, true);
+      burstAt(chest.x, chest.y, 45);
+      showMessage("Hidden forest treasure · +75 bonus");
+      playMagicalTone(520, 1160, .4, "triangle");
+      saveSessionProgress();
+    }
+
+    for (const butterfly of goldenButterflies) {
+      butterfly.x = butterfly.baseX + Math.sin(elapsed * 1.2 + butterfly.phase) * 17;
+      butterfly.y = butterfly.baseY + Math.cos(elapsed * 1.7 + butterfly.phase) * 9;
+      if (butterfly.collected ||
+          Math.hypot(hero.x - butterfly.x, hero.y - butterfly.y) > 30) continue;
+      butterfly.collected = true;
+      collectedButterflyIds.add(butterfly.id);
+      awardPoints(100, true);
+      burstAt(butterfly.x, butterfly.y, 48);
+      showMessage("Golden butterfly found · +100 bonus");
+      playMagicalTone(760, 1440, .4, "sine");
+      saveSessionProgress();
+    }
+
+    for (const booster of temporaryBoosters) {
+      if (booster.collected || Math.hypot(hero.x - booster.x, hero.y - booster.y) > 28) continue;
+      booster.collected = true;
+      collectedBoosterIds.add(booster.id);
+      if (booster.kind === "flash") {
+        flashBoostUntil = elapsed + 12;
+        flashReadyAt = Math.min(flashReadyAt, elapsed);
+        showMessage("Flashflower collected · faster FLASH for 12 seconds");
+      } else {
+        staminaBoostUntil = elapsed + 15;
+        stamina = maxStamina;
+        showMessage("Wildheart collected · full stamina and lighter running for 15 seconds");
+      }
+      burstAt(booster.x, booster.y, booster.kind === "flash" ? 276 : 145);
+      updateFlashHud();
+      updateStaminaHud();
+      updateBoosterHud();
+      playMagicalTone(540, 980, .35, "triangle");
+      saveSessionProgress();
+    }
+  }
+
   function updateCheckpoints() {
     for (const checkpoint of checkpoints) {
       if (checkpoint.reached || Math.hypot(hero.x - checkpoint.x, hero.y - checkpoint.y) > 76) continue;
       checkpoint.reached = true;
       saveSessionProgress();
       updateProgressHud();
-      showMessage("Forest checkpoint reached");
+      showMessage(checkpoint.id === "checkpoint-3"
+        ? "Final trial checkpoint reached · score and rewards saved"
+        : "Forest checkpoint reached · score and rewards saved");
       playMagicalTone(430, 720, .36, "triangle");
     }
-    if (!gateReached && Math.hypot(hero.x - moonGate.x, hero.y - moonGate.y) <= 82) {
-      gateReached = true;
-      saveSessionProgress();
-      updateProgressHud();
-      showMessage("The Moonlit Gate opens onto the living forest");
-      playMagicalTone(460, 880, .55, "sine");
+    if (Math.hypot(hero.x - moonGate.x, hero.y - moonGate.y) > 82 || gateReached) return;
+    const trialComplete = gears.every(gear => gear.crossed) &&
+      vineGates.every(gate => gate.crossed) && currentZones.every(current => current.crossed);
+    if (!trialComplete) {
+      if (elapsed >= (moonGate.warningUntil || 0)) {
+        moonGate.warningUntil = elapsed + 3;
+        showMessage("The Moonlit Gate is sealed · finish every bridge, vine and current");
+      }
+      return;
     }
+    completeLevel();
+  }
+
+  function completeLevel() {
+    if (gateReached) return;
+    gateReached = true;
+    awardPoints(250, true);
+    completionStartedAt = elapsed;
+    finalScoreLabel.textContent = String(score);
+    finalDiamondsLabel.textContent = `${collectedDiamondCount} / ${diamonds.length}`;
+    finalBonusesLabel.textContent = String(bonusPoints);
+    saveSessionProgress();
+    scene = "complete";
+    gameScreen.hidden = true;
+    completionScreen.hidden = false;
+    completionReturnButton.focus();
+    playMagicalTone(460, 880, .55, "sine");
+    showMessage("The Moonlit Gate opens · Level 1 complete");
   }
 
   function activateFlash() {
     if (scene !== "game" || elapsed < flashReadyAt) return;
-    flashReadyAt = elapsed + flashCooldown;
+    flashReadyAt = elapsed + (flashBoostUntil > elapsed ? 4 : flashCooldown);
     flashBurst = { x: hero.x, y: hero.y, startedAt: elapsed };
     ensureAudioContext();
     const guardianDistance = Math.hypot(guardian.x - hero.x, guardian.y - hero.y);
@@ -2245,10 +2852,16 @@
     if (actionTarget && Math.hypot(actionTarget.item.x - hero.x, actionTarget.item.y - hero.y) <= actionTarget.range) {
       activateAction();
     }
-    if (walking && running) stamina = Math.max(0, stamina - staminaDrainRate * delta);
+    applyCurrentFlow(delta);
+    if (walking && running) {
+      const drainRate = staminaBoostUntil > elapsed ? staminaDrainRate * .5 : staminaDrainRate;
+      stamina = Math.max(0, stamina - drainRate * delta);
+    }
     else stamina = Math.min(maxStamina, stamina + staminaRecoveryRate * delta);
     updateStaminaHud();
+    updateBoosterHud();
     updatePrisms(delta);
+    updateRewards();
     updateCrossingProgress();
     updateCheckpoints();
     updateStroboscopeHud();
@@ -2261,6 +2874,22 @@
     const smoothing = 1 - Math.exp(-7 * delta);
     camera.x += (cameraX - camera.x) * smoothing;
     camera.y += (cameraY - camera.y) * smoothing;
+  }
+
+  function applyCurrentFlow(delta) {
+    for (const current of currentZones) {
+      if (Math.abs(hero.x - current.x) > current.halfWidth) continue;
+      const flow = Math.sin((elapsed + current.phaseOffset) * Math.PI * 2 / current.period);
+      current.direction = flow >= 0 ? 1 : -1;
+      const offsetFromLane = hero.y - (current.y + current.safeOffset);
+      if (Math.abs(offsetFromLane) < current.safeHalfWidth) continue;
+      const drift = current.direction * Math.abs(flow) * 48 * delta;
+      const nextY = hero.y + drift;
+      if (Math.abs(nextY - pathCenterY(hero.x)) + 18 <= walkableHalfWidth &&
+          !isBlockedAt(hero.x, nextY, 18, "hero")) {
+        hero.y = nextY;
+      }
+    }
   }
 
   function updateGuardian(delta) {
@@ -2540,8 +3169,9 @@
   }
 
   function resetRun() {
-    hero.x = 800;
-    hero.y = pathCenterY(800);
+    const savedCheckpoint = [...checkpoints].reverse().find(checkpoint => checkpoint.reached);
+    hero.x = savedCheckpoint ? Math.min(worldMap.width - 100, savedCheckpoint.x + 30) : 800;
+    hero.y = pathCenterY(hero.x);
     hero.targetX = hero.x;
     hero.targetY = hero.y;
     hero.path = [];
@@ -2565,8 +3195,9 @@
       gear.safeUntilLeave = false;
       gear.bridgeAngle = Math.PI / 2;
       gear.crossingFrom = null;
-      gear.crossed = false;
     });
+    vineGates.forEach(gate => { gate.crossingFrom = null; });
+    currentZones.forEach(current => { current.crossingFrom = null; });
     pigmentNodes.forEach(node => {
       node.successUntil = 0;
       node.errorUntil = 0;
@@ -2578,8 +3209,10 @@
     rewardBurstUntil = 0;
     pendingBridgeTarget = null;
     waterFall = null;
-    moonseedGiftAwarded = false;
-    giftStatusRow.hidden = true;
+    moonseedGiftAwarded = gears.every(gear => gear.crossed);
+    giftStatusRow.hidden = !moonseedGiftAwarded;
+    flashBoostUntil = 0;
+    staminaBoostUntil = 0;
     flashReadyAt = elapsed;
     flashBurst = null;
     message = "";
@@ -2607,10 +3240,20 @@
   }
 
   function enterGame() {
-    scene = "game";
     titleScreen.hidden = true;
     modal.hidden = true;
     gameOverScreen.hidden = true;
+    if (gateReached) {
+      scene = "complete";
+      gameScreen.hidden = true;
+      completionScreen.hidden = false;
+      finalScoreLabel.textContent = String(score);
+      finalDiamondsLabel.textContent = `${collectedDiamondCount} / ${diamonds.length}`;
+      finalBonusesLabel.textContent = String(bonusPoints);
+      return;
+    }
+    scene = "game";
+    completionScreen.hidden = true;
     gameScreen.hidden = false;
     resetRun();
   }
@@ -2618,6 +3261,7 @@
   function restartGame() {
     scene = "game";
     gameOverScreen.hidden = true;
+    completionScreen.hidden = true;
     gameScreen.hidden = false;
     resetRun();
   }
@@ -2626,6 +3270,7 @@
     scene = "title";
     gameScreen.hidden = true;
     gameOverScreen.hidden = true;
+    completionScreen.hidden = true;
     titleScreen.hidden = false;
   } 
 
@@ -2633,6 +3278,12 @@
   document.getElementById("modal-play-button").addEventListener("click", enterGame);
   document.getElementById("back-button").addEventListener("click", returnToTitle);
   restartButton.addEventListener("click", restartGame);
+  completionReturnButton.addEventListener("click", () => {
+    completionScreen.hidden = true;
+    gameScreen.hidden = false;
+    scene = "game";
+    showMessage("Level 1 complete · explore the glade or return to the title");
+  });
   document.getElementById("instructions-button").addEventListener("click", () => {
     modal.hidden = false;
     document.getElementById("close-instructions").focus();
@@ -2748,11 +3399,14 @@
   window.addEventListener("pointerup", stopPointerGuide);
   window.addEventListener("pointercancel", stopPointerGuide);
   buildWorld();
+  buildRewards();
   restoreSessionProgress();
   updateFlashHud();
   updateMovementHud();
   updateProgressHud();
   updatePrismHud();
+  updateScoreHud();
+  updateBoosterHud();
   updateStaminaHud();
   updateStroboscopeHud();
   window.addEventListener("resize", resize);

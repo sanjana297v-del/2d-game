@@ -44,7 +44,7 @@
         <div class="danger-indicator" id="danger-indicator" role="status" aria-live="polite" hidden>
           <span class="danger-pulse" aria-hidden="true"></span><span id="danger-text">A shadow is following</span>
         </div>
-        <div class="game-hint"><span class="hint-icon" aria-hidden="true">✧</span><span>Activate FLASH when the gear aligns! · Click to walk; hold 350ms to run</span></div>
+        <div class="game-hint"><span class="hint-icon" aria-hidden="true">✧</span><span>FLASH on the pulse · Follow lit lanes and current arrows · Hold to run</span></div>
         <div class="game-location"><span>LEVEL 1</span><span class="location-rule"></span><span>THE FORGOTTEN GLADE</span></div>
         <section class="quest-hud" aria-label="Level objective and stroboscope status">
           <div class="objective-heading">CURRENT OBJECTIVE</div>
@@ -54,8 +54,12 @@
             <strong id="checkpoint-progress">0 / 4</strong>
           </div>
           <div class="checkpoint-progress bridge-progress">
-            <span>DRAWBRIDGES LOWERED</span>
+            <span>GEAR BRIDGES CROSSED</span>
             <strong id="bridge-progress">0 / 3</strong>
+          </div>
+          <div class="checkpoint-progress trial-progress">
+            <span>VINE GATES + CURRENTS</span>
+            <strong id="trial-progress">0 / 5</strong>
           </div>
           <div class="node-status-row">
             <span class="node-status-pip" id="node-status-pip" aria-hidden="true"></span>
@@ -75,9 +79,21 @@
           </div>
         </section>
         <section class="player-hud" aria-label="Player status">
+          <div class="prism-counter score-counter">
+            <span>FOREST SCORE</span>
+            <strong id="score-count">0</strong>
+          </div>
+          <div class="prism-counter diamond-counter">
+            <span>DIAMONDS</span>
+            <strong id="diamond-count">0 / 0</strong>
+          </div>
           <div class="prism-counter">
             <span>PRISM FRAGMENTS · RESTORE STAMINA</span>
             <strong id="prism-count">0 / 10</strong>
+          </div>
+          <div class="prism-counter booster-counter" id="booster-status" hidden>
+            <span>MAGIC BOOST</span>
+            <strong id="booster-label">FLASH READY</strong>
           </div>
           <div class="stamina-meter">
             <div class="stamina-heading"><span>STAMINA</span><strong id="stamina-label">100%</strong></div>
@@ -109,16 +125,32 @@
         </div>
       </section>
 
+      <section class="game-over-screen completion-screen" id="completion-screen" aria-labelledby="completion-title" hidden>
+        <div class="game-over-card completion-card">
+          <div class="eyebrow game-over-eyebrow"><span class="eyebrow-rule"></span> THE LIVING FOREST REMEMBERS <span class="eyebrow-rule"></span></div>
+          <h2 id="completion-title">TRIAL <em>COMPLETE</em></h2>
+          <p>Elara has opened the Moonlit Gate and restored the forest's light.</p>
+          <div class="completion-results" aria-live="polite">
+            <div><span>FINAL SCORE</span><strong id="final-score">0</strong></div>
+            <div><span>DIAMONDS FOUND</span><strong id="final-diamonds">0 / 0</strong></div>
+            <div><span>TRIAL BONUSES</span><strong id="final-bonuses">0</strong></div>
+          </div>
+          <button class="button button-primary restart-button" id="completion-return" type="button">
+            <span>Return to the glade</span><span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+        </div>
+      </section>
+
       <div class="modal-backdrop" id="instructions-modal" hidden>
         <section class="instructions-card" role="dialog" aria-modal="true" aria-labelledby="instructions-title">
           <button class="modal-close" id="close-instructions" type="button" aria-label="Close instructions">×</button>
           <div class="eyebrow modal-eyebrow"><span class="eyebrow-rule"></span> YOUR JOURNEY BEGINS <span class="eyebrow-rule"></span></div>
           <h2 id="instructions-title">A little <em>guidance</em></h2>
-          <p>Click a path to walk; hold for 350ms to run. At a raised bridge, click across to follow its lit vine node. Press F or FLASH when the HUD says PULSE OPEN, then run across the lowered bridge. It stays down while Elara is on the deck.</p>
+          <p>Click to walk; hold for 350ms to run. Activate FLASH when the gear aligns, then cross while its bridge is down. Follow the vine-safe lanes and time your steps between reversing currents to reach the Moonlit Gate.</p>
           <div class="instruction-row"><span class="instruction-symbol">⌖</span><div><strong>Find your way</strong><span>Click anywhere in the glade to guide Elara.</span></div></div>
           <div class="instruction-row"><span class="instruction-symbol">✧</span><div><strong>Cross the drawbridges</strong><span>Each colored node controls its matching gear. A missed pulse shows a red warning; wait for its next alignment.</span></div></div>
-          <div class="instruction-row"><span class="instruction-symbol">◇</span><div><strong>Gather prism fragments</strong><span>Each crystal restores 30 stamina. Crossing all three bridges earns the Moonseed charm: full stamina and a fresh FLASH.</span></div></div>
-          <div class="instruction-row"><span class="instruction-symbol">✧</span><div><strong>Watch the shadows</strong><span>Not everything in the forest is what it seems.</span></div></div>
+          <div class="instruction-row"><span class="instruction-symbol">◇</span><div><strong>Gather the diamond trails</strong><span>Blue diamonds score 10, violet 20 and gold 50. Complete a trail for +50; prism fragments restore stamina.</span></div></div>
+          <div class="instruction-row"><span class="instruction-symbol">✧</span><div><strong>Read the living forest</strong><span>Vines have safe side lanes and timed openings. Reversing currents change direction; watch the arrows and choose your moment. FLASH can stun the watching guardian.</span></div></div>
           <button class="button button-primary modal-play" id="modal-play-button" type="button"><span>Enter the forest</span><span class="button-arrow" aria-hidden="true">↗</span></button>
         </section>
       </div>
