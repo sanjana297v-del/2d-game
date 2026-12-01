@@ -25,6 +25,7 @@
             <button class="button button-primary" id="play-button" type="button">
               <span>Enter the forest</span><span class="button-arrow" aria-hidden="true">↗</span>
             </button>
+            <button class="button button-quiet" id="title-level-select" type="button">Choose a level <span aria-hidden="true">↗</span></button>
             <button class="button button-quiet" id="instructions-button" type="button">How to play <span aria-hidden="true">↗</span></button>
           </div>
           <div class="title-footnote"><span class="small-star" aria-hidden="true">✧</span> BEST EXPERIENCED WITH THE LIGHTS LOW</div>
@@ -36,16 +37,45 @@
         <div class="version-mark" aria-hidden="true">A FOREST FABLE <span>·</span> 01</div>
       </section>
 
+      <section class="level-select-screen screen" id="level-select-screen" aria-labelledby="level-select-title" hidden>
+        <div class="level-select-card">
+          <div class="eyebrow"><span class="eyebrow-rule"></span> YOUR JOURNEY CONTINUES <span class="eyebrow-rule"></span></div>
+          <h2 id="level-select-title">Choose your <em>path</em></h2>
+          <p>Each realm holds a different kind of magic.</p>
+          <div class="level-choice">
+            <div>
+              <span class="level-number">LEVEL 1</span>
+              <h3>The Forgotten Glade</h3>
+              <strong class="level-status" id="level-one-status">IN PROGRESS</strong>
+            </div>
+            <button class="button button-primary" id="level-one-button" type="button">
+              <span>Enter the glade</span><span class="button-arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+          <div class="level-choice">
+            <div>
+              <span class="level-number">LEVEL 2</span>
+              <h3>The Forbidden Crystal Kingdom</h3>
+              <strong class="level-status" id="level-two-status">LOCKED · COMPLETE LEVEL 1</strong>
+            </div>
+            <button class="button button-primary" id="level-two-button" type="button" disabled>
+              <span>Enter the kingdom</span><span class="button-arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+          <button class="button button-quiet level-select-back" id="level-select-back" type="button">Return to title <span aria-hidden="true">↗</span></button>
+        </div>
+      </section>
+
       <section class="game-screen screen" id="game-screen" aria-label="Forest gameplay" hidden>
         <header class="game-topbar">
           <button class="back-button" id="back-button" type="button" aria-label="Return to title screen"><span aria-hidden="true">←</span> <span>CHROMATIC JUNGLE</span></button>
-          <div class="scene-label"><span class="status-light"></span> THE WILDERNESS <span class="scene-divider">/</span> AFTER DUSK</div>
+          <div class="scene-label"><span class="status-light"></span> <span id="scene-realm">THE WILDERNESS</span> <span class="scene-divider">/</span> <span id="scene-time">AFTER DUSK</span></div>
         </header>
         <div class="danger-indicator" id="danger-indicator" role="status" aria-live="polite" hidden>
           <span class="danger-pulse" aria-hidden="true"></span><span id="danger-text">A shadow is following</span>
         </div>
-        <div class="game-hint"><span class="hint-icon" aria-hidden="true">✧</span><span>FLASH on the pulse · Follow lit lanes and current arrows · Hold to run</span></div>
-        <div class="game-location"><span>LEVEL 1</span><span class="location-rule"></span><span>THE FORGOTTEN GLADE</span></div>
+        <div class="game-hint"><span class="hint-icon" aria-hidden="true">✧</span><span id="game-hint-text">FLASH on the pulse · Follow lit lanes and current arrows · Hold to run</span></div>
+        <div class="game-location"><span id="level-label">LEVEL 1</span><span class="location-rule"></span><span id="location-name">THE FORGOTTEN GLADE</span></div>
         <section class="quest-hud" aria-label="Level objective and stroboscope status">
           <div class="objective-heading">CURRENT OBJECTIVE</div>
           <strong id="objective-text">Reach the Moonlit Gate</strong>
@@ -138,6 +168,7 @@
           <button class="button button-primary restart-button" id="completion-return" type="button">
             <span>Return to the glade</span><span class="button-arrow" aria-hidden="true">↗</span>
           </button>
+          <button class="button button-quiet completion-level-select" id="completion-level-select" type="button">Choose a level <span aria-hidden="true">↗</span></button>
         </div>
       </section>
 

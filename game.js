@@ -33,12 +33,25 @@
   const finalDiamondsLabel = document.getElementById("final-diamonds");
   const finalBonusesLabel = document.getElementById("final-bonuses");
   const completionReturnButton = document.getElementById("completion-return");
+  const levelSelectScreen = document.getElementById("level-select-screen");
+  const levelOneButton = document.getElementById("level-one-button");
+  const levelTwoButton = document.getElementById("level-two-button");
+  const levelOneStatus = document.getElementById("level-one-status");
+  const levelTwoStatus = document.getElementById("level-two-status");
+  const levelLabel = document.getElementById("level-label");
+  const locationName = document.getElementById("location-name");
+  const sceneRealm = document.getElementById("scene-realm");
+  const sceneTime = document.getElementById("scene-time");
+  const gameHintText = document.getElementById("game-hint-text");
   const staminaLabel = document.getElementById("stamina-label");
   const staminaFill = document.getElementById("stamina-fill");
   const staminaTrack = document.getElementById("stamina-track");
   const giftStatusRow = document.getElementById("gift-status-row");
   const worldMap = { width: 4800, height: 3000 };
-  const pathCenterY = x => 1500 + Math.sin(x / 540) * 270 + Math.sin(x / 190) * 45;
+  let activeLevel = 1;
+  const pathCenterY = x => activeLevel === 2
+    ? 1500 + Math.sin(x / 620) * 145 + Math.sin(x / 230) * 28
+    : 1500 + Math.sin(x / 540) * 270 + Math.sin(x / 190) * 45;
   const walkableHalfWidth = 280;
   const heroSpeed = 155;
   const heroRunSpeed = 285;
@@ -241,6 +254,9 @@
   let lastPrismLabel = "";
   let lastStaminaLabel = "";
   let audioContext = null;
+  let crystalAudio = null;
+  let nextCrystalNoteAt = 0;
+  let crystalNoteIndex = 0;
   let dragPointerId = null;
   let dragStartX = 0;
   let dragStartY = 0;
@@ -1669,6 +1685,384 @@
     }
   }
 
+  function drawCrystalKingdomBackdrop(time) {
+    const parallaxX = camera.x * .16;
+    const parallaxY = camera.y * .08;
+    const cavern = ctx.createLinearGradient(0, 0, 0, 900);
+    cavern.addColorStop(0, "#070b19");
+    cavern.addColorStop(.48, "#11152a");
+    cavern.addColorStop(1, "#101321");
+    ctx.fillStyle = cavern;
+    ctx.fillRect(0, 0, 1440, 900);
+
+    ctx.save();
+    ctx.translate(-parallaxX, -parallaxY);
+    const visibleLeft = parallaxX;
+    const visibleTop = parallaxY;
+    const depthGlow = ctx.createRadialGradient(
+      visibleLeft + 720, visibleTop + 590, 40,
+      visibleLeft + 720, visibleTop + 590, 820
+    );
+    depthGlow.addColorStop(0, "rgb(65 79 150 / 20%)");
+    depthGlow.addColorStop(.62, "rgb(50 42 110 / 10%)");
+    depthGlow.addColorStop(1, "rgb(26 20 57 / 0%)");
+    ctx.fillStyle = depthGlow;
+    ctx.fillRect(visibleLeft, visibleTop, 1440, 900);
+
+    for (let x = Math.floor(visibleLeft / 205) * 205 - 205; x < visibleLeft + 1645; x += 205) {
+      const length = 75 + hash(x, 19) * 205;
+      const tip = 12 + hash(x, 31) * 30;
+      ctx.fillStyle = hash(x, 7) > .5 ? "rgb(30 34 65 / 82%)" : "rgb(38 32 73 / 76%)";
+      ctx.beginPath();
+      ctx.moveTo(x, visibleTop);
+      ctx.lineTo(x + 24 + hash(x, 4) * 38, visibleTop + length - tip);
+      ctx.lineTo(x + 38 + hash(x, 9) * 52, visibleTop + length);
+      ctx.lineTo(x + 78 + hash(x, 15) * 36, visibleTop);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgb(123 128 199 / 15%)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    for (let palaceX = 960; palaceX < worldMap.width; palaceX += 1880) {
+      const baseY = visibleTop + 445;
+      const scale = palaceX === 960 ? 1.08 : .78;
+      ctx.save();
+      ctx.translate(palaceX, baseY);
+      ctx.scale(scale, scale);
+      glow(0, -180, 320, "rgba(102, 117, 255, ALPHA)", .22);
+      ctx.fillStyle = "rgb(39 46 86 / 96%)";
+      ctx.beginPath();
+      ctx.moveTo(-225, 0);
+      ctx.lineTo(-205, -178);
+      ctx.lineTo(-145, -135);
+      ctx.lineTo(-110, -265);
+      ctx.lineTo(-60, -192);
+      ctx.lineTo(0, -335);
+      ctx.lineTo(57, -196);
+      ctx.lineTo(120, -270);
+      ctx.lineTo(153, -143);
+      ctx.lineTo(212, -190);
+      ctx.lineTo(234, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgb(173 187 255 / 54%)";
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.fillStyle = "rgb(94 109 183 / 88%)";
+      for (const towerX of [-166, -82, 0, 86, 169]) {
+        ctx.fillRect(towerX - 18, -166, 36, 166);
+        ctx.beginPath();
+        ctx.moveTo(towerX - 31, -165);
+        ctx.lineTo(towerX, -222 - hash(towerX, palaceX) * 48);
+        ctx.lineTo(towerX + 31, -165);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = "rgb(153 231 255 / 80%)";
+      for (const windowX of [-125, -55, 17, 91, 145]) {
+        ctx.fillRect(windowX, -104, 7, 24);
+      }
+      ctx.restore();
+    }
+
+    for (let i = 0; i < 54; i++) {
+      const x = visibleLeft + (i * 193 + 61) % 1440;
+      const y = visibleTop + (i * 137 + 43) % 790;
+      const pulse = .38 + (Math.sin(time * 1.4 + i * 1.7) + 1) * .22;
+      ctx.fillStyle = `rgba(174, 193, 255, ${pulse})`;
+      ctx.beginPath();
+      ctx.arc(x, y, i % 7 === 0 ? 1.8 : 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawCrystalFormation(x, y, height, width, hue, phase, side, time) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, side);
+    const pulse = .82 + Math.sin(time * 1.25 + phase) * .12;
+    glow(0, -height * .43, height * .8, hue === 0
+      ? "rgba(68, 151, 255, ALPHA)" : "rgba(173, 92, 255, ALPHA)", .19 * pulse);
+    for (let shard = 0; shard < 3; shard++) {
+      const shardHeight = height * (shard === 1 ? 1 : .66 + hash(phase, shard) * .2);
+      const shardWidth = width * (shard === 1 ? .48 : .34);
+      const offsetX = (shard - 1) * width * .27;
+      const lean = (shard - 1) * width * .12;
+      const facet = ctx.createLinearGradient(offsetX - shardWidth, -shardHeight * .5,
+        offsetX + shardWidth, 0);
+      facet.addColorStop(0, hue === 0 ? "#122b6a" : "#35125f");
+      facet.addColorStop(.28, hue === 0 ? "#3479d2" : "#8e42c8");
+      facet.addColorStop(.52, hue === 0 ? "#a7eaff" : "#edc2ff");
+      facet.addColorStop(.72, hue === 0 ? "#3154a0" : "#552483");
+      facet.addColorStop(1, "#11152b");
+      ctx.fillStyle = facet;
+      ctx.beginPath();
+      ctx.moveTo(offsetX - shardWidth, 0);
+      ctx.lineTo(offsetX + lean * .35, -shardHeight * .78);
+      ctx.lineTo(offsetX + lean, -shardHeight);
+      ctx.lineTo(offsetX + shardWidth * .42 + lean, -shardHeight * .68);
+      ctx.lineTo(offsetX + shardWidth, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgb(207 231 255 / 53%)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.strokeStyle = hue === 0 ? "rgb(189 234 255 / 62%)" : "rgb(240 197 255 / 58%)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(offsetX + lean, -shardHeight * .94);
+      ctx.lineTo(offsetX + lean * .25, -shardHeight * .12);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCrystalRuin(x, y, side, time) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, side);
+    const stone = ctx.createLinearGradient(-94, -180, 98, 0);
+    stone.addColorStop(0, "#30344c");
+    stone.addColorStop(.5, "#55526d");
+    stone.addColorStop(1, "#22283c");
+    ctx.fillStyle = stone;
+    ctx.fillRect(-94, -24, 42, 206);
+    ctx.fillRect(52, -24, 42, 206);
+    ctx.fillRect(-118, -44, 190, 25);
+    ctx.fillRect(-106, 49, 166, 16);
+    ctx.fillRect(-94, 139, 188, 19);
+    ctx.fillStyle = "rgb(166 179 221 / 20%)";
+    for (const blockY of [-1, 70, 159]) {
+      ctx.fillRect(-94, blockY, 42, 4);
+      ctx.fillRect(52, blockY, 42, 4);
+    }
+    ctx.strokeStyle = "rgb(158 148 218 / 62%)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(-1, -24, 72, Math.PI, 0);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(120, 209, 255, ${.28 + Math.sin(time * 1.2 + x) * .12})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-75, 96);
+    ctx.lineTo(-61, 76);
+    ctx.lineTo(-68, 56);
+    ctx.moveTo(67, 117);
+    ctx.lineTo(58, 90);
+    ctx.lineTo(72, 76);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCrystalWaterfall(x, y, direction, time) {
+    const drift = Math.sin(time * 1.3 + x) * 4;
+    ctx.save();
+    ctx.translate(x, y);
+    glow(0, direction * 115, 145, "rgba(74, 184, 255, ALPHA)", .25);
+    const water = ctx.createLinearGradient(-38, 0, 40, 0);
+    water.addColorStop(0, "rgba(66, 131, 233, .04)");
+    water.addColorStop(.45, "rgba(139, 218, 255, .76)");
+    water.addColorStop(1, "rgba(119, 111, 255, .08)");
+    ctx.fillStyle = water;
+    ctx.beginPath();
+    ctx.moveTo(-45, 0);
+    ctx.bezierCurveTo(-28, direction * 92, -54 + drift, direction * 192, -23, direction * 262);
+    ctx.lineTo(35, direction * 262);
+    ctx.bezierCurveTo(48 + drift, direction * 173, 20, direction * 80, 46, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(197, 237, 255, .58)";
+    ctx.lineWidth = 2;
+    for (let stream = -22; stream <= 22; stream += 11) {
+      const offset = (time * (36 + Math.abs(stream)) + x + stream * 8) % 68;
+      ctx.beginPath();
+      ctx.moveTo(stream, direction * offset);
+      ctx.lineTo(stream + Math.sin(time * 2 + stream) * 3, direction * Math.min(262, offset + 43));
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgb(112 171 237 / 31%)";
+    ctx.beginPath();
+    ctx.ellipse(0, direction * 267, 100, 19, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawCrystalPlant(x, y, time, variant) {
+    ctx.save();
+    ctx.translate(x, y);
+    const hue = variant % 2 ? 145 : 276;
+    glow(0, -18, 54, variant % 2
+      ? "rgba(54, 247, 171, ALPHA)" : "rgba(192, 97, 255, ALPHA)", .18);
+    for (let leaf = 0; leaf < 5; leaf++) {
+      const angle = -Math.PI * .83 + leaf * .42;
+      const length = 22 + (leaf % 3) * 7;
+      ctx.fillStyle = `hsla(${hue + leaf * 9}, 72%, ${46 + leaf * 3}%, .86)`;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(Math.cos(angle) * length * .35 - 8,
+        -length * .6, Math.cos(angle) * length, -length);
+      ctx.quadraticCurveTo(Math.cos(angle) * length * .55 + 7,
+        -length * .35, 0, 0);
+      ctx.fill();
+    }
+    ctx.fillStyle = variant % 2 ? "#b9ffe1" : "#f2d5ff";
+    ctx.beginPath();
+    ctx.arc(Math.sin(time * 2 + x) * 2, -24, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawCrystalLantern(x, y, time) {
+    const pulse = .72 + Math.sin(time * 2 + x) * .2;
+    glow(x, y - 54, 64, "rgba(123, 194, 255, ALPHA)", .25 * pulse);
+    ctx.strokeStyle = "rgb(110 126 165 / 88%)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x, y + 3);
+    ctx.lineTo(x, y - 49);
+    ctx.stroke();
+    ctx.fillStyle = "#525978";
+    ctx.fillRect(x - 11, y - 53, 22, 7);
+    ctx.fillStyle = `rgba(165, 230, 255, ${.68 + pulse * .25})`;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 76);
+    ctx.lineTo(x + 10, y - 61);
+    ctx.lineTo(x, y - 49);
+    ctx.lineTo(x - 10, y - 61);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawCrystalPath(time) {
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    for (let x = 0; x <= worldMap.width; x += 20) {
+      const y = pathCenterY(x);
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = "rgb(10 13 27 / 95%)";
+    ctx.lineWidth = 208;
+    ctx.stroke();
+    ctx.strokeStyle = "#292b43";
+    ctx.lineWidth = 180;
+    ctx.stroke();
+    const stone = ctx.createLinearGradient(0, 0, worldMap.width, worldMap.height);
+    stone.addColorStop(0, "#354365");
+    stone.addColorStop(.48, "#596786");
+    stone.addColorStop(1, "#34415f");
+    ctx.strokeStyle = stone;
+    ctx.lineWidth = 156;
+    ctx.stroke();
+    ctx.strokeStyle = "rgb(145 184 230 / 24%)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    for (let x = 28, index = 0; x < worldMap.width; x += 64, index++) {
+      const centerY = pathCenterY(x);
+      const side = index % 2 ? -1 : 1;
+      const y = centerY + side * (64 + hash(x, 4) * 72);
+      const width = 24 + hash(x, 10) * 28;
+      ctx.fillStyle = index % 3 ? "rgb(118 132 174 / 26%)" : "rgb(181 197 237 / 30%)";
+      ctx.beginPath();
+      ctx.moveTo(x - width, y - 9);
+      ctx.lineTo(x - width * .68, y - 19);
+      ctx.lineTo(x + width * .72, y - 16);
+      ctx.lineTo(x + width, y - 2);
+      ctx.lineTo(x + width * .55, y + 12);
+      ctx.lineTo(x - width * .72, y + 10);
+      ctx.closePath();
+      ctx.fill();
+    }
+    for (let x = 0; x < worldMap.width; x += 180) {
+      const y = pathCenterY(x);
+      glow(x, y, 150, "rgba(76, 158, 255, ALPHA)", .025);
+    }
+  }
+
+  function drawCrystalKingdom(time) {
+    drawCrystalKingdomBackdrop(time);
+    ctx.save();
+    ctx.translate(-camera.x, -camera.y);
+    for (let i = 0; i < 155; i++) {
+      const x = (i * 431 + 137) % worldMap.width;
+      const y = (i * 263 + 89) % worldMap.height;
+      const color = i % 2 ? "rgb(89 115 191 / 7%)" : "rgb(151 96 188 / 7%)";
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 19 + i % 6 * 8, 8 + i % 4 * 3, hash(i, y) * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawCrystalPath(time);
+    for (let x = 330, index = 0; x < worldMap.width; x += 570, index++) {
+      const side = index % 2 ? -1 : 1;
+      const y = pathCenterY(x) + side * (370 + hash(x, 5) * 35);
+      drawCrystalRuin(x, y, side, time);
+    }
+    for (let x = 95, index = 0; x < worldMap.width; x += 230, index++) {
+      const side = index % 2 ? -1 : 1;
+      const y = pathCenterY(x) + side * (520 + hash(x, 19) * 55);
+      const height = 165 + hash(x, 37) * 85;
+      drawCrystalFormation(x, y, height, 73 + hash(x, 28) * 65,
+        index % 3 ? 0 : 1, index, side, time);
+    }
+    const waterfallSites = [440, 1320, 2290, 3260, 4240];
+    waterfallSites.forEach((x, index) => {
+      const direction = index % 2 ? 1 : -1;
+      drawCrystalWaterfall(x, pathCenterY(x) - direction * 500, direction, time);
+    });
+    for (let x = 210, index = 0; x < worldMap.width; x += 430, index++) {
+      const side = index % 2 ? -1 : 1;
+      const y = pathCenterY(x) + side * (295 + hash(x, 8) * 54);
+      drawCrystalPlant(x, y, time, index);
+      if (index % 2 === 0) drawCrystalLantern(x + 94, y + side * 40, time);
+    }
+    for (let index = 0; index < 49; index++) {
+      const x = (index * 101 + 143) % worldMap.width;
+      const side = index % 2 ? -1 : 1;
+      const y = pathCenterY(x) + side * (330 + hash(index, 18) * 95);
+      const bob = Math.sin(time * 1.3 + index * 1.7) * 8;
+      ctx.save();
+      ctx.translate(x, y + bob);
+      ctx.rotate(Math.sin(time + index) * .22);
+      ctx.fillStyle = index % 2 ? "rgba(182, 138, 255, .72)" : "rgba(129, 210, 255, .78)";
+      ctx.beginPath();
+      ctx.moveTo(0, -13);
+      ctx.lineTo(7, -2);
+      ctx.lineTo(4, 10);
+      ctx.lineTo(0, 14);
+      ctx.lineTo(-5, 6);
+      ctx.lineTo(-7, -4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgba(230, 239, 255, .82)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (let i = 0; i < 112; i++) {
+      const baseX = (i * 379 + 71) % worldMap.width;
+      const x = baseX + Math.sin(time * .35 + i) * 13;
+      const y = (i * 211 + 143 + Math.sin(time * .6 + i * 1.4) * 17) % worldMap.height;
+      if (x < camera.x - 25 || x > camera.x + 1465 ||
+          y < camera.y - 25 || y > camera.y + 925) continue;
+      const pulse = .48 + (Math.sin(time * 2 + i) + 1) * .22;
+      if (i % 3 === 0) glow(x, y, 18, "rgba(148, 193, 255, ALPHA)", .12 * pulse);
+      ctx.fillStyle = `rgba(210, 226, 255, ${pulse})`;
+      ctx.beginPath();
+      ctx.arc(x, y, i % 9 === 0 ? 2 : 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    drawFlashBurst(time);
+    if (waterFall) drawWaterFall(time);
+    else drawHero(hero.x, hero.y, time, hero.facing, walking, true, running);
+    ctx.restore();
+  }
+
   function drawWaterFall(time) {
     if (!waterFall) return;
     const progress = Math.min(1, (time - waterFall.startedAt) / .75);
@@ -1686,6 +2080,10 @@
   }
 
   function drawGameWorld(time) {
+    if (activeLevel === 2) {
+      drawCrystalKingdom(time);
+      return;
+    }
     ctx.fillStyle = "#0a1018";
     ctx.fillRect(0, 0, 1440, 900);
     ctx.save();
@@ -1810,6 +2208,7 @@
     actor = actor === "guardian" ? actor : "hero";
     if (x < radius || y < radius || x > worldMap.width - radius || y > worldMap.height - radius ||
         Math.abs(y - pathCenterY(x)) + radius > walkableHalfWidth) return true;
+    if (activeLevel === 2) return false;
     const nearby = obstacleBuckets.get(`${Math.floor(x / 150)}:${Math.floor(y / 150)}`) || [];
     for (const obstacle of nearby) {
       const combinedRadius = obstacle.radius + radius;
@@ -2096,6 +2495,13 @@
     hero.targetX = Math.max(24, Math.min(worldMap.width - 24, x));
     hero.targetY = Math.max(24, Math.min(worldMap.height - 24, y));
     pendingBridgeTarget = null;
+    if (activeLevel === 2) {
+      const route = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
+      hero.path = route.waypoints;
+      hero.pathIndex = 0;
+      if (!route.reached) showMessage("Follow the crystal path through the kingdom");
+      return;
+    }
     const waterGear = gears.find(gear =>
       Math.abs(hero.targetX - gear.x) <= bridgeHalfLength + 28 &&
       Math.abs(hero.targetY - pathCenterY(gear.x)) <= walkableHalfWidth &&
@@ -2145,7 +2551,7 @@
   function guideToPointer(event, allowInteraction) {
     const point = pointerWorldPosition(event);
     if (!point) return null;
-    const selected = allowInteraction ? chooseAction(point.x, point.y) : null;
+    const selected = allowInteraction && activeLevel === 1 ? chooseAction(point.x, point.y) : null;
     actionTarget = selected ? { item: selected.item, kind: selected.kind, range: selected.range } : null;
     if (selected) {
       const dx = selected.item.x - hero.x;
@@ -2528,7 +2934,7 @@
     return audioContext;
   }
 
-  function playMagicalTone(startFrequency, endFrequency, duration, type) {
+  function playMagicalTone(startFrequency, endFrequency, duration, type, volume) {
     const context = ensureAudioContext();
     if (!context) return;
     const oscillator = context.createOscillator();
@@ -2538,12 +2944,58 @@
     oscillator.frequency.setValueAtTime(startFrequency, now);
     oscillator.frequency.exponentialRampToValueAtTime(endFrequency, now + duration);
     gain.gain.setValueAtTime(.0001, now);
-    gain.gain.linearRampToValueAtTime(.07, now + .025);
+    gain.gain.linearRampToValueAtTime(.07 * (volume === undefined ? 1 : volume), now + .025);
     gain.gain.exponentialRampToValueAtTime(.0001, now + duration);
     oscillator.connect(gain);
     gain.connect(context.destination);
     oscillator.start(now);
     oscillator.stop(now + duration);
+  }
+
+  function startCrystalAmbience() {
+    const context = ensureAudioContext();
+    if (!context || crystalAudio) return;
+    const master = context.createGain();
+    master.gain.setValueAtTime(.0001, context.currentTime);
+    master.gain.linearRampToValueAtTime(.18, context.currentTime + 1.4);
+    master.connect(context.destination);
+    const oscillators = [];
+    for (const [frequency, volume, type] of [
+      [110, .11, "sine"], [164.81, .075, "triangle"], [220, .035, "sine"]
+    ]) {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = type;
+      oscillator.frequency.setValueAtTime(frequency, context.currentTime);
+      gain.gain.setValueAtTime(volume, context.currentTime);
+      oscillator.connect(gain);
+      gain.connect(master);
+      oscillator.start();
+      oscillators.push(oscillator);
+    }
+    crystalAudio = { master, oscillators };
+    crystalNoteIndex = 0;
+    nextCrystalNoteAt = elapsed + .6;
+  }
+
+  function stopCrystalAmbience() {
+    if (!crystalAudio || !audioContext) return;
+    const { master, oscillators } = crystalAudio;
+    const stopAt = audioContext.currentTime + .3;
+    master.gain.cancelScheduledValues(audioContext.currentTime);
+    master.gain.setValueAtTime(master.gain.value, audioContext.currentTime);
+    master.gain.linearRampToValueAtTime(.0001, stopAt);
+    oscillators.forEach(oscillator => oscillator.stop(stopAt));
+    crystalAudio = null;
+  }
+
+  function updateCrystalAmbience() {
+    if (!crystalAudio || elapsed < nextCrystalNoteAt) return;
+    const notes = [392, 523.25, 440, 587.33, 349.23, 523.25, 440, 659.25];
+    const note = notes[crystalNoteIndex % notes.length];
+    playMagicalTone(note, note * .997, 1.9, "sine", .2);
+    crystalNoteIndex++;
+    nextCrystalNoteAt = elapsed + 2.8;
   }
 
   function updatePrisms(delta) {
@@ -2706,6 +3158,7 @@
     finalDiamondsLabel.textContent = `${collectedDiamondCount} / ${diamonds.length}`;
     finalBonusesLabel.textContent = String(bonusPoints);
     saveSessionProgress();
+    updateLevelSelectState();
     scene = "complete";
     gameScreen.hidden = true;
     completionScreen.hidden = false;
@@ -2714,11 +3167,86 @@
     showMessage("The Moonlit Gate opens · Level 1 complete");
   }
 
+  function updateLevelSelectState() {
+    const levelTwoUnlocked = gateReached;
+    levelOneStatus.textContent = gateReached ? "COMPLETED" : "IN PROGRESS";
+    levelTwoStatus.textContent = levelTwoUnlocked ? "UNLOCKED" : "LOCKED · COMPLETE LEVEL 1";
+    levelTwoButton.disabled = !levelTwoUnlocked;
+  }
+
+  function showLevelSelection() {
+    stopCrystalAmbience();
+    scene = "levels";
+    titleScreen.hidden = true;
+    gameScreen.hidden = true;
+    gameOverScreen.hidden = true;
+    completionScreen.hidden = true;
+    levelSelectScreen.hidden = false;
+    updateLevelSelectState();
+    (gateReached ? levelTwoButton : levelOneButton).focus();
+  }
+
+  function enterLevel(level) {
+    if (level === 2 && !gateReached) return;
+    activeLevel = level;
+    stopCrystalAmbience();
+    titleScreen.hidden = true;
+    levelSelectScreen.hidden = true;
+    gameOverScreen.hidden = true;
+    completionScreen.hidden = true;
+    gameScreen.hidden = false;
+    gameScreen.classList.toggle("level-two", level === 2);
+    scene = "game";
+    if (level === 2) {
+      levelLabel.textContent = "LEVEL 2";
+      locationName.textContent = "THE FORBIDDEN CRYSTAL KINGDOM";
+      sceneRealm.textContent = "THE CRYSTAL DEPTHS";
+      sceneTime.textContent = "ANCIENT MAGIC";
+      gameHintText.textContent = "Click to explore · Hold to run · FLASH illuminates the deep";
+      objectiveText.textContent = "Explore the crystal paths";
+      hero.x = 800;
+      hero.y = pathCenterY(hero.x);
+      hero.targetX = hero.x;
+      hero.targetY = hero.y;
+      hero.path = [];
+      hero.pathIndex = 0;
+      hero.facing = 1;
+      camera.x = Math.max(0, hero.x - 720);
+      camera.y = Math.max(0, hero.y - 450);
+      stamina = maxStamina;
+      walking = false;
+      running = false;
+      actionTarget = null;
+      pendingBridgeTarget = null;
+      waterFall = null;
+      message = "";
+      dangerIndicator.hidden = true;
+      updateStaminaHud();
+      startCrystalAmbience();
+    } else {
+      levelLabel.textContent = "LEVEL 1";
+      locationName.textContent = "THE FORGOTTEN GLADE";
+      sceneRealm.textContent = "THE WILDERNESS";
+      sceneTime.textContent = "AFTER DUSK";
+      gameHintText.textContent = "FLASH on the pulse · Follow lit lanes and current arrows · Hold to run";
+      lastObjectiveLabel = "";
+      resetRun();
+      updateProgressHud();
+    }
+    updateMovementHud();
+    updateFlashHud();
+  }
+
   function activateFlash() {
     if (scene !== "game" || elapsed < flashReadyAt) return;
     flashReadyAt = elapsed + (flashBoostUntil > elapsed ? 4 : flashCooldown);
     flashBurst = { x: hero.x, y: hero.y, startedAt: elapsed };
     ensureAudioContext();
+    if (activeLevel === 2) {
+      playMagicalTone(560, 1080, .32, "sine");
+      updateFlashHud();
+      return;
+    }
     const guardianDistance = Math.hypot(guardian.x - hero.x, guardian.y - hero.y);
     const stunnedGuardian = guardianDistance <= flashRange;
     if (stunnedGuardian) {
@@ -2760,6 +3288,10 @@
   }
 
   function updateGame(delta) {
+    if (activeLevel === 2) {
+      updateCrystalGame(delta);
+      return;
+    }
     updateGears(delta);
     updateFlashHud();
     if (waterFall) {
@@ -2868,6 +3400,60 @@
     updateBridgeHud();
     updateProgressHud();
     updateGuardian(delta);
+
+    const cameraX = Math.max(0, Math.min(worldMap.width - 1440, hero.x - 720));
+    const cameraY = Math.max(0, Math.min(worldMap.height - 900, hero.y - 450));
+    const smoothing = 1 - Math.exp(-7 * delta);
+    camera.x += (cameraX - camera.x) * smoothing;
+    camera.y += (cameraY - camera.y) * smoothing;
+  }
+
+  function updateCrystalGame(delta) {
+    if (pointerHoldEligible && !dragMoved && !pointerHoldRunning &&
+        pointerDownAt !== null && elapsed - pointerDownAt >= .35) {
+      pointerHoldRunning = true;
+      updateMovementHud();
+    }
+    walking = false;
+    running = (movementMode === "run" || pointerHoldRunning) && stamina > 0;
+    const waypoint = hero.path[hero.pathIndex];
+    if (waypoint) {
+      const dx = waypoint.x - hero.x;
+      const dy = waypoint.y - hero.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance > 1) {
+        const step = Math.min(distance, (running ? heroRunSpeed : heroSpeed) * delta);
+        const nextX = hero.x + dx / distance * step;
+        const nextY = hero.y + dy / distance * step;
+        if (!isBlockedAt(nextX, nextY, 18, "hero")) {
+          hero.x = nextX;
+          hero.y = nextY;
+          if (Math.abs(dx) > .05) hero.facing = Math.sign(dx);
+          walking = true;
+        } else {
+          hero.path = [];
+          hero.pathIndex = 0;
+        }
+      }
+      if (Math.hypot(waypoint.x - hero.x, waypoint.y - hero.y) < 4) {
+        hero.x = waypoint.x;
+        hero.y = waypoint.y;
+        hero.pathIndex++;
+        if (hero.pathIndex >= hero.path.length) {
+          hero.path = [];
+          hero.pathIndex = 0;
+        }
+      }
+    }
+    if (walking && running) {
+      stamina = Math.max(0, stamina - staminaDrainRate * delta);
+    } else {
+      stamina = Math.min(maxStamina, stamina + staminaRecoveryRate * delta);
+    }
+    updateStaminaHud();
+    updateFlashHud();
+    dangerIndicator.hidden = true;
+    updateCrystalAmbience();
 
     const cameraX = Math.max(0, Math.min(worldMap.width - 1440, hero.x - 720));
     const cameraY = Math.max(0, Math.min(worldMap.height - 900, hero.y - 450));
@@ -3155,13 +3741,15 @@
     ctx.clearRect(0, 0, width, height);
     ctx.save();
     ctx.scale(width / 1440, height / 900);
-    if (scene === "title") {
+    if (scene === "title" || scene === "levels") {
       drawEnvironment(elapsed);
-      drawGuardian(1010, 516, elapsed);
-      drawHero(692 + Math.sin(elapsed * .7) * 5, 610, elapsed, 1);
+      if (scene === "title") {
+        drawGuardian(1010, 516, elapsed);
+        drawHero(692 + Math.sin(elapsed * .7) * 5, 610, elapsed, 1);
+      }
     } else {
       if (scene === "game") updateGame(delta);
-      else updateGears(delta);
+      else if (activeLevel === 1) updateGears(delta);
       drawGameWorld(elapsed);
     }
     ctx.restore();
@@ -3240,6 +3828,16 @@
   }
 
   function enterGame() {
+    activeLevel = 1;
+    stopCrystalAmbience();
+    gameScreen.classList.remove("level-two");
+    levelSelectScreen.hidden = true;
+    levelLabel.textContent = "LEVEL 1";
+    locationName.textContent = "THE FORGOTTEN GLADE";
+    sceneRealm.textContent = "THE WILDERNESS";
+    sceneTime.textContent = "AFTER DUSK";
+    gameHintText.textContent = "FLASH on the pulse · Follow lit lanes and current arrows · Hold to run";
+    lastObjectiveLabel = "";
     titleScreen.hidden = true;
     modal.hidden = true;
     gameOverScreen.hidden = true;
@@ -3259,6 +3857,9 @@
   }
 
   function restartGame() {
+    activeLevel = 1;
+    stopCrystalAmbience();
+    gameScreen.classList.remove("level-two");
     scene = "game";
     gameOverScreen.hidden = true;
     completionScreen.hidden = true;
@@ -3267,18 +3868,27 @@
   }
 
   function returnToTitle() {
+    stopCrystalAmbience();
     scene = "title";
     gameScreen.hidden = true;
     gameOverScreen.hidden = true;
     completionScreen.hidden = true;
+    levelSelectScreen.hidden = true;
     titleScreen.hidden = false;
   } 
 
   document.getElementById("play-button").addEventListener("click", enterGame);
   document.getElementById("modal-play-button").addEventListener("click", enterGame);
+  document.getElementById("title-level-select").addEventListener("click", showLevelSelection);
+  document.getElementById("completion-level-select").addEventListener("click", showLevelSelection);
+  document.getElementById("level-select-back").addEventListener("click", returnToTitle);
+  levelOneButton.addEventListener("click", () => enterLevel(1));
+  levelTwoButton.addEventListener("click", () => enterLevel(2));
   document.getElementById("back-button").addEventListener("click", returnToTitle);
   restartButton.addEventListener("click", restartGame);
   completionReturnButton.addEventListener("click", () => {
+    activeLevel = 1;
+    gameScreen.classList.remove("level-two");
     completionScreen.hidden = true;
     gameScreen.hidden = false;
     scene = "game";
@@ -3372,7 +3982,7 @@
     } else if (dragCandidate) {
       const releasePoint = dragStartWorld;
       if (releasePoint) {
-        const selected = chooseAction(releasePoint.x, releasePoint.y);
+        const selected = activeLevel === 1 ? chooseAction(releasePoint.x, releasePoint.y) : null;
         if (selected) {
           actionTarget = { item: selected.item, kind: selected.kind, range: selected.range };
           const dx = selected.item.x - hero.x;

@@ -587,6 +587,84 @@ h1 span {
   .completion-results span { font-size: 7px; }
   .completion-results strong { font-size: 21px; }
 }
+
+.level-select-screen {
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow-y: auto;
+  background: rgb(5 8 19 / 73%);
+  backdrop-filter: blur(8px);
+}
+
+.level-select-card {
+  width: min(100%, 650px);
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: clamp(28px, 5vw, 48px);
+  border: 1px solid rgb(189 151 221 / 35%);
+  background: linear-gradient(145deg, rgb(24 23 40 / 97%), rgb(12 15 27 / 98%));
+  box-shadow: 0 25px 100px rgb(0 0 0 / 55%), 0 0 48px rgb(131 83 178 / 12%);
+  animation: arrive 400ms cubic-bezier(.2,.8,.2,1) both;
+}
+
+.level-select-card h2 {
+  margin: 20px 0 6px;
+  color: #f0e5c9;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(42px, 7vw, 58px);
+  font-weight: 500;
+}
+
+.level-select-card h2 em { color: #c7a6e2; font-weight: 400; }
+.level-select-card > p { margin-bottom: 22px; color: #c2bdc7; font-family: "Cormorant Garamond", Georgia, serif; font-size: 18px; }
+
+.level-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 19px 0;
+  border-top: 1px solid rgb(229 218 193 / 12%);
+}
+
+.level-choice > div { display: grid; gap: 5px; }
+.level-number { color: #c7b78f; font-size: 8px; font-weight: 700; letter-spacing: .16em; }
+.level-choice h3 { color: #eee2cb; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(18px, 3vw, 23px); font-weight: 500; }
+.level-status { color: #a9d8b6; font-size: 8px; letter-spacing: .12em; }
+.level-choice:nth-of-type(3) .level-status { color: #c7a6e2; }
+.level-choice .button-primary { min-width: 182px; }
+.level-choice .button-primary:disabled { filter: grayscale(.7); opacity: .48; cursor: not-allowed; }
+.level-select-back { margin-top: 12px; }
+.completion-level-select { display: block; margin: 14px auto 0; }
+
+.game-screen.level-two .quest-hud .checkpoint-progress,
+.game-screen.level-two .quest-hud .node-status-row,
+.game-screen.level-two .quest-hud .bridge-status-row,
+.game-screen.level-two .quest-hud .gift-status-row,
+.game-screen.level-two .player-hud .prism-counter {
+  display: none;
+}
+
+.game-screen.level-two .quest-hud {
+  border-color: rgb(139 160 235 / 24%);
+  background: linear-gradient(135deg, rgb(9 12 29 / 88%), rgb(24 18 42 / 79%));
+}
+
+.game-screen.level-two .objective-heading,
+.game-screen.level-two .game-location > span:first-child { color: #b8c5ff; }
+.game-screen.level-two .location-rule { background: #8999eb; }
+.game-screen.level-two .game-hint { border-color: rgb(150 165 232 / 25%); }
+.game-screen.level-two .hint-icon { color: #c6a5ff; }
+.game-screen.level-two .flash-button { border-color: rgb(159 153 241 / 57%); }
+
+@media (max-width: 700px) {
+  .title-actions { flex-wrap: wrap; gap: 8px 20px; }
+  .level-choice { align-items: flex-start; flex-direction: column; }
+  .level-choice .button-primary { width: 100%; }
+  .game-screen.level-two .game-location { max-width: 86vw; font-size: 6px; }
+}
 :root {
   --midnight: #070b19;
   --deep-indigo: #0e1730;
