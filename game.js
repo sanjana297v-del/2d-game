@@ -20,10 +20,13 @@
   const activeNodeName = document.getElementById("active-node-name");
   const activeNodeStatus = document.getElementById("active-node-status");
   const nodeStatusPip = document.getElementById("node-status-pip");
+  const bridgeProgress = document.getElementById("bridge-progress");
+  const bridgeStatus = document.getElementById("bridge-status");
   const prismCountLabel = document.getElementById("prism-count");
   const staminaLabel = document.getElementById("stamina-label");
   const staminaFill = document.getElementById("stamina-fill");
   const staminaTrack = document.getElementById("stamina-track");
+  const giftStatusRow = document.getElementById("gift-status-row");
   const worldMap = { width: 4800, height: 3000 };
   const pathCenterY = x => 1500 + Math.sin(x / 540) * 270 + Math.sin(x / 190) * 45;
   const walkableHalfWidth = 280;
@@ -88,45 +91,49 @@
   const flashRange = 450;
   const flashDuration = 3;
   const flashCooldown = 8;
-  const gears = [1080, 1860, 2700, 3500, 4260].map((x, i) => ({
+  const bridgeLoweringDuration = .55;
+  const bridgeHalfLength = 132;
+  const gears = [1080, 2700, 4260].map((x, i) => ({
     x,
+    label: ["I", "II", "III"][i],
     y: pathCenterY(x),
     radius: 48,
     teeth: 12,
     angle: i * .31,
     speed: (i % 2 ? -1 : 1) * (1.55 + i * .12),
-    gateHalfWidth: 42,
-    gapOffset: i % 2 ? -132 : 132,
-    gapHalfWidth: 72,
+    gateHalfWidth: 132,
+    gapHalfWidth: 110,
+    bridgeAngle: Math.PI / 2,
     frozenUntil: 0,
-    safeUntilLeave: false
+    safeUntilLeave: false,
+    crossingFrom: null,
+    crossed: false
   }));
   const pigmentNodes = gears.map((gear, index) => {
     const side = index % 2 ? -1 : 1;
-    const x = gear.x - 112;
+    const x = gear.x - 220;
     return {
       id: `vine-node-${index + 1}`,
-      name: ["Amber", "Violet", "Jade", "Rose", "Moonstone"][index],
+      name: ["Amber", "Violet", "Jade"][index],
       x,
       y: pathCenterY(x) + side * 198,
       gearIndex: index,
-      accent: ["#ffd16a", "#b993ff", "#63e2c0", "#ff8fb7", "#92d9ff"][index],
+      accent: ["#ffd16a", "#b993ff", "#63e2c0"][index],
       glow: [
         "rgba(255, 195, 72, ALPHA)",
         "rgba(172, 119, 255, ALPHA)",
-        "rgba(66, 221, 175, ALPHA)",
-        "rgba(255, 105, 163, ALPHA)",
-        "rgba(103, 194, 255, ALPHA)"
+        "rgba(66, 221, 175, ALPHA)"
       ][index],
       cycle: 7.2,
-      windowDuration: 1.75,
+      windowDuration: 2.4,
       phaseOffset: (index * 2.03) % 7.2,
       successUntil: 0,
       errorUntil: 0
     };
   });
-  const prisms = gears.flatMap((gear, index) => [-1, 1].map((side, sideIndex) => {
-    const x = gear.x + (sideIndex ? 188 : -188);
+  const prismSites = [1080, 1860, 2700, 3500, 4260];
+  const prisms = prismSites.flatMap((siteX, index) => [-1, 1].map((side, sideIndex) => {
+    const x = siteX + (sideIndex ? 188 : -188);
     return {
       id: `prism-${index * 2 + sideIndex + 1}`,
       x,
@@ -159,7 +166,10 @@
   let movementMode = "walk";
   let stamina = maxStamina;
   let gateReached = false;
+  let moonseedGiftAwarded = false;
   let actionTarget = null;
+  let pendingBridgeTarget = null;
+  let waterFall = null;
   let fireflyGlowUntil = 0;
   let flashReadyAt = 0;
   let flashBurst = null;
@@ -174,6 +184,8 @@
   let lastCheckpointLabel = "";
   let lastNodeLabel = "";
   let lastNodeStatus = "";
+  let lastBridgeProgress = "";
+  let lastBridgeStatus = "";
   let lastPrismLabel = "";
   let lastStaminaLabel = "";
   let audioContext = null;
@@ -502,13 +514,17 @@
         const seed = hash(gx, gy);
         const x = gx + 35 + hash(gx + 4, gy + 11) * 100;
         const y = gy + hash(gx + 19, gy + 7) * 80;
-        if (Math.abs(y - pathCenterY(x)) < 300 || isNearFeatures(x, y, 145)) continue;
+        const pathOffset = y - pathCenterY(x);
+        if (isNearFeatures(x, y, 145)) continue;
 
         if (seed > .31) {
           const scale = .72 + hash(gx + 2, gy + 3) * .78;
+          if (Math.abs(pathOffset) < walkableHalfWidth + 24 ||
+              pathOffset > 0 && pathOffset < walkableHalfWidth + 315 * scale * 1.06 + 24) continue;
           forestTrees.push({ x, y, scale, hue: Math.floor(seed * 3), radius: 22 * scale });
           solidObstacles.push({ x, y: y - 10, radius: 22 * scale });
         } else if (seed < .1) {
+          if (Math.abs(pathOffset) < 300) continue;
           const radius = 25 + hash(gx + 21, gy + 12) * 24;
           const rock = { x: x + 24, y: y - 12, radius };
           worldRocks.push(rock);
@@ -564,7 +580,7 @@
     }
   }
 
-  function drawWorldPath() {
+  function drawWorldPath(time) {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
@@ -605,55 +621,107 @@
       ctx.ellipse(x - rx * .18, y - ry * .28, rx * .42, 1.4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    for (const x of [1160, 2560, 3960]) drawWoodenBridge(x);
+    for (const gear of gears) drawWoodenBridge(gear, time);
   }
 
-  function drawWoodenBridge(x) {
+  function drawWoodenBridge(gear, time) {
+    const { x } = gear;
     const y = pathCenterY(x);
     const tangent = Math.atan2(pathCenterY(x + 1) - pathCenterY(x - 1), 2);
+    const deckWidth = 220;
+    const open = isBridgePassable(gear);
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(tangent);
     const water = ctx.createLinearGradient(-28, 0, 28, 0);
     water.addColorStop(0, "#10212d");
-    water.addColorStop(.5, "#23414b");
+    water.addColorStop(.5, "#286071");
     water.addColorStop(1, "#10212d");
     ctx.fillStyle = water;
-    ctx.fillRect(-28, -410, 56, 820);
-    ctx.strokeStyle = "rgb(145 198 201 / 25%)";
+    ctx.fillRect(-bridgeHalfLength - 28, -walkableHalfWidth, bridgeHalfLength * 2 + 56, walkableHalfWidth * 2);
+    const waterGlow = ctx.createLinearGradient(0, -walkableHalfWidth, 0, walkableHalfWidth);
+    waterGlow.addColorStop(0, "rgb(10 27 42 / 45%)");
+    waterGlow.addColorStop(.5, "rgb(64 157 166 / 30%)");
+    waterGlow.addColorStop(1, "rgb(10 27 42 / 45%)");
+    ctx.fillStyle = waterGlow;
+    ctx.fillRect(-bridgeHalfLength - 28, -walkableHalfWidth, bridgeHalfLength * 2 + 56, walkableHalfWidth * 2);
+    ctx.strokeStyle = "rgb(145 223 218 / 35%)";
     ctx.lineWidth = 2;
-    for (let ripple = -350; ripple <= 350; ripple += 70) {
+    for (let ripple = -walkableHalfWidth + 26; ripple <= walkableHalfWidth - 26; ripple += 54) {
       ctx.beginPath();
-      ctx.moveTo(-20, ripple);
-      ctx.quadraticCurveTo(0, ripple - 5, 20, ripple);
+      const drift = Math.sin(time * 1.4 + ripple * .05) * 24;
+      ctx.moveTo(-bridgeHalfLength + drift, ripple);
+      ctx.quadraticCurveTo(drift, ripple - 7, bridgeHalfLength + drift, ripple);
       ctx.stroke();
     }
+    ctx.fillStyle = "rgb(0 0 0 / 42%)";
+    ctx.fillRect(-bridgeHalfLength - 34, -walkableHalfWidth, 7, walkableHalfWidth * 2);
+    ctx.fillRect(bridgeHalfLength + 27, -walkableHalfWidth, 7, walkableHalfWidth * 2);
 
-    ctx.fillStyle = "#302725";
-    ctx.fillRect(-74, -137, 148, 274);
-    for (let plank = -67; plank <= 67; plank += 14) {
-      ctx.fillStyle = Math.floor((plank + 67) / 14) % 2 ? "#70513a" : "#805e40";
-      ctx.fillRect(plank, -132, 11, 264);
-      ctx.strokeStyle = "rgb(31 25 24 / 60%)";
+    ctx.save();
+    ctx.translate(-bridgeHalfLength, 0);
+    ctx.rotate(gear.bridgeAngle);
+    ctx.shadowColor = "rgb(0 0 0 / 62%)";
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 12;
+    const wood = ctx.createLinearGradient(0, -deckWidth / 2, 0, deckWidth / 2);
+    wood.addColorStop(0, "#b18a58");
+    wood.addColorStop(.22, "#694936");
+    wood.addColorStop(.52, "#916344");
+    wood.addColorStop(.8, "#553c31");
+    wood.addColorStop(1, "#bd9660");
+    ctx.fillStyle = wood;
+    ctx.fillRect(0, -deckWidth / 2, bridgeHalfLength * 2, deckWidth);
+    ctx.shadowColor = "transparent";
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    for (let plank = 12; plank < bridgeHalfLength * 2; plank += 22) {
+      ctx.fillStyle = ((plank + bridgeHalfLength) / 22) % 2
+        ? "rgb(214 174 111 / 28%)" : "rgb(31 23 23 / 27%)";
+      ctx.fillRect(plank, -deckWidth / 2 + 5, 3, deckWidth - 10);
+      ctx.strokeStyle = "rgb(37 27 24 / 64%)";
       ctx.lineWidth = 1;
-      ctx.strokeRect(plank, -132, 11, 264);
+      ctx.beginPath();
+      ctx.arc(plank + 9, -deckWidth / 2 + 13, 2, 0, Math.PI * 2);
+      ctx.arc(plank + 9, deckWidth / 2 - 13, 2, 0, Math.PI * 2);
+      ctx.stroke();
     }
     ctx.strokeStyle = "#392d29";
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(-68, -137);
-    ctx.lineTo(68, -137);
-    ctx.moveTo(-68, 137);
-    ctx.lineTo(68, 137);
-    ctx.stroke();
-    ctx.strokeStyle = "#b08a5b";
+    ctx.lineWidth = 9;
+    ctx.strokeRect(0, -deckWidth / 2, bridgeHalfLength * 2, deckWidth);
+    ctx.strokeStyle = "rgb(235 202 142 / 72%)";
     ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-60, -137);
-    ctx.lineTo(60, -137);
-    ctx.moveTo(-60, 137);
-    ctx.lineTo(60, 137);
-    ctx.stroke();
+    ctx.strokeRect(8, -deckWidth / 2 + 8,
+      bridgeHalfLength * 2 - 16, deckWidth - 16);
+    ctx.fillStyle = "#332a2a";
+    for (const hingeX of [12, bridgeHalfLength * 2 - 12]) {
+      for (const hingeY of [-deckWidth / 2 + 12, deckWidth / 2 - 12]) {
+        ctx.beginPath();
+        ctx.arc(hingeX, hingeY, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    for (const hingeSide of [-1, 1]) {
+      ctx.fillStyle = "#60452e";
+      ctx.beginPath();
+      ctx.arc(-bridgeHalfLength, hingeSide * (deckWidth / 2 + 8), 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#d9b66f";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    if (open) {
+      ctx.strokeStyle = "rgb(139 255 185 / 78%)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 12]);
+      ctx.beginPath();
+      ctx.moveTo(-bridgeHalfLength + 16, 0);
+      ctx.lineTo(bridgeHalfLength - 16, 0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.restore();
   }
 
@@ -741,7 +809,7 @@
   }
 
   function drawGear(gear, time) {
-    const frozen = gear.frozenUntil > time;
+    const frozen = gear.frozenUntil > time || gear.safeUntilLeave;
     const { x, y, radius } = gear;
     const glowColor = frozen ? "rgba(161, 133, 226, ALPHA)" : "rgba(216, 167, 87, ALPHA)";
     glow(x, y, radius * 2.25, glowColor, frozen ? .28 : .13);
@@ -750,17 +818,29 @@
     ctx.rotate(gear.angle);
 
     const rootRadius = radius * .76;
-    ctx.beginPath();
-    for (let point = 0; point < gear.teeth * 4; point++) {
-      const step = point % 4;
-      const r = step === 1 || step === 2 ? radius : rootRadius;
-      const angle = point / (gear.teeth * 4) * Math.PI * 2;
-      const px = Math.cos(angle) * r;
-      const py = Math.sin(angle) * r;
-      if (point === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
+    const traceTeeth = () => {
+      ctx.beginPath();
+      for (let point = 0; point < gear.teeth * 4; point++) {
+        const step = point % 4;
+        const r = step === 1 || step === 2 ? radius : rootRadius;
+        const angle = point / (gear.teeth * 4) * Math.PI * 2;
+        const px = Math.cos(angle) * r;
+        const py = Math.sin(angle) * r;
+        if (point === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    };
+    ctx.save();
+    ctx.translate(0, 8);
+    traceTeeth();
+    ctx.fillStyle = "#28232a";
+    ctx.strokeStyle = "#171b24";
+    ctx.lineWidth = 4;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    traceTeeth();
 
     const metal = ctx.createLinearGradient(-radius, -radius, radius, radius);
     if (frozen) {
@@ -798,6 +878,15 @@
     ctx.beginPath();
     ctx.arc(0, 0, radius * .23, 0, Math.PI * 2);
     ctx.fill();
+    const core = ctx.createRadialGradient(-4, -5, 1, 0, 0, radius * .22);
+    core.addColorStop(0, frozen ? "#fff6ff" : "#fff3c1");
+    core.addColorStop(.36, frozen ? "#b9a6ff" : "#f4ce79");
+    core.addColorStop(1, frozen ? "#55497d" : "#745032");
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * .19, 0, Math.PI * 2);
+    ctx.fill();
+    glow(x, y, radius * .72, glowColor, frozen ? .46 : .34);
     ctx.strokeStyle = frozen ? "#e5dcff" : "#f1d191";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -827,49 +916,65 @@
     }
   }
 
+  function isBridgePassable(gear) {
+    return (gear.frozenUntil > elapsed || gear.safeUntilLeave) && gear.bridgeAngle <= .06;
+  }
+
+  function isOnBridge(gear, x, y) {
+    return Math.abs(x - gear.x) <= bridgeHalfLength + 18 &&
+      Math.abs(y - pathCenterY(gear.x)) <= gear.gapHalfWidth - 18;
+  }
+
   function isNodeWindowOpen(node, time) {
     const phase = ((time + node.phaseOffset) % node.cycle + node.cycle) % node.cycle;
     return phase < node.windowDuration;
   }
 
   function drawCrossingGate(gear, time) {
-    const frozen = gear.frozenUntil > time;
+    const frozen = isBridgePassable(gear);
     const centerY = pathCenterY(gear.x);
-    const gapY = centerY + gear.gapOffset;
-    const gapTop = gapY - gear.gapHalfWidth;
-    const gapBottom = gapY + gear.gapHalfWidth;
-    const top = centerY - walkableHalfWidth + 18;
-    const bottom = centerY + walkableHalfWidth - 18;
+    const top = centerY - walkableHalfWidth + 12;
+    const bottom = centerY + walkableHalfWidth - 12;
     ctx.save();
-    ctx.strokeStyle = frozen ? "rgb(119 225 176 / 42%)" : "rgb(225 101 112 / 44%)";
-    ctx.lineWidth = 5;
-    ctx.setLineDash(frozen ? [8, 12] : [5, 9]);
+    ctx.strokeStyle = frozen ? "rgb(115 255 176 / 84%)" : "rgb(242 103 104 / 82%)";
+    ctx.lineWidth = frozen ? 3 : 6;
+    ctx.shadowColor = frozen ? "#8affb1" : "#fc6a69";
+    ctx.shadowBlur = frozen ? 18 : 13;
     ctx.beginPath();
     ctx.moveTo(gear.x, top);
-    ctx.lineTo(gear.x, gapTop);
-    ctx.moveTo(gear.x, gapBottom);
     ctx.lineTo(gear.x, bottom);
     ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.strokeStyle = frozen ? "rgb(153 255 198 / 88%)" : "rgb(246 198 117 / 84%)";
-    ctx.lineWidth = frozen ? 3 : 2;
-    ctx.beginPath();
-    ctx.moveTo(gear.x - 13, gapTop);
-    ctx.lineTo(gear.x + 13, gapTop);
-    ctx.moveTo(gear.x - 13, gapBottom);
-    ctx.lineTo(gear.x + 13, gapBottom);
-    ctx.stroke();
-    glow(gear.x, gapY, frozen ? 48 : 25,
-      frozen ? "rgba(110, 255, 182, ALPHA)" : "rgba(245, 196, 111, ALPHA)",
-      frozen ? .23 : .08);
+    ctx.shadowBlur = 0;
+    for (const y of [top, bottom]) {
+      ctx.fillStyle = frozen ? "#b5ffd0" : "#f6ca7a";
+      ctx.beginPath();
+      ctx.arc(gear.x, y, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (frozen) {
+      ctx.strokeStyle = "rgb(170 255 201 / 90%)";
+      ctx.lineWidth = 3;
+      for (const side of [-1, 1]) {
+        const x = gear.x + side * (bridgeHalfLength - 26);
+        for (let arrow = -1; arrow <= 1; arrow++) {
+          ctx.beginPath();
+          ctx.moveTo(x - side * 9, centerY + arrow * 30 - 8);
+          ctx.lineTo(x, centerY + arrow * 30);
+          ctx.lineTo(x - side * 9, centerY + arrow * 30 + 8);
+          ctx.stroke();
+        }
+      }
+    }
+    glow(gear.x, centerY, frozen ? 58 : 34,
+      frozen ? "rgba(110, 255, 182, ALPHA)" : "rgba(245, 102, 102, ALPHA)",
+      frozen ? .28 : .13);
     ctx.restore();
   }
 
   function drawPigmentNode(node, time) {
     const gear = gears[node.gearIndex];
     const windowOpen = isNodeWindowOpen(node, time);
-    const successful = node.successUntil > time || gear.frozenUntil > time;
+    const successful = node.successUntil > time || gear.frozenUntil > time || gear.safeUntilLeave;
     const error = node.errorUntil > time;
     const pulse = .76 + Math.sin(time * 4.2 + node.gearIndex) * .2;
     ctx.save();
@@ -1203,13 +1308,29 @@
     }
   }
 
+  function drawWaterFall(time) {
+    if (!waterFall) return;
+    const progress = Math.min(1, (time - waterFall.startedAt) / .75);
+    ctx.save();
+    ctx.globalAlpha = 1 - progress;
+    glow(waterFall.x, waterFall.y, 84 * (1 - progress) + 10, "rgba(102, 222, 220, ALPHA)", .42);
+    ctx.strokeStyle = `rgba(154, 244, 230, ${.82 * (1 - progress)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(waterFall.x, waterFall.y + progress * 12, 14 + progress * 50,
+      7 + progress * 18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    drawHero(waterFall.x, waterFall.y + progress * 28, time, hero.facing, false, true, false);
+    ctx.restore();
+  }
+
   function drawGameWorld(time) {
     ctx.fillStyle = "#0a1018";
     ctx.fillRect(0, 0, 1440, 900);
     ctx.save();
     ctx.translate(-camera.x, -camera.y);
     drawWorldGround();
-    drawWorldPath();
+    drawWorldPath(time);
     drawStroboscopeNetwork(time);
     for (const gear of gears) {
       if (gear.x > camera.x - 100 && gear.x < camera.x + 1540 &&
@@ -1268,7 +1389,8 @@
     drawPrismEffects();
     drawFlashBurst(time);
     drawRewardBurst(time);
-    drawHero(hero.x, hero.y, time, hero.facing, walking, true, running);
+    if (waterFall) drawWaterFall(time);
+    else drawHero(hero.x, hero.y, time, hero.facing, walking, true, running);
     ctx.restore();
 
     if (message && time < messageUntil) {
@@ -1299,10 +1421,6 @@
       Math.abs(y - pathCenterY(gear.x)) <= walkableHalfWidth - radius;
   }
 
-  function isInsideSafeGap(gear, y, radius) {
-    return Math.abs(y - (pathCenterY(gear.x) + gear.gapOffset)) <= gear.gapHalfWidth - radius;
-  }
-
   function isBlockedAt(x, y, radius, actor) {
     radius = radius === undefined ? 18 : radius;
     actor = actor === "guardian" ? actor : "hero";
@@ -1324,14 +1442,16 @@
       }
     }
     for (const gear of gears) {
-      const frozen = gear.frozenUntil > elapsed;
-      if (actor === "hero" && gear.safeUntilLeave) continue;
-      if (isInsideCrossing(gear, x, y, radius) &&
-          !(frozen && isInsideSafeGap(gear, y, radius))) return true;
+      const passable = isBridgePassable(gear);
+      if (isInsideCrossing(gear, x, y, radius)) {
+        if (!passable) return true;
+        if (Math.abs(y - pathCenterY(gear.x)) > gear.gapHalfWidth - radius) return true;
+      }
       const combinedRadius = gear.radius + radius;
       const dx = x - gear.x;
       const dy = y - gear.y;
-      if (dx * dx + dy * dy < combinedRadius * combinedRadius) return true;
+      if (dx * dx + dy * dy < combinedRadius * combinedRadius &&
+          !(passable && isInsideCrossing(gear, x, y, radius))) return true;
     }
     return false;
   }
@@ -1557,9 +1677,58 @@
     messageUntil = elapsed + 2.8;
   }
 
+  function fallIntoMoonwater(gear) {
+    const side = hero.x <= gear.x ? -1 : 1;
+    waterFall = {
+      x: hero.x,
+      y: hero.y,
+      startedAt: elapsed,
+      respawnX: gear.x + side * (bridgeHalfLength + 58),
+      respawnY: pathCenterY(gear.x + side * (bridgeHalfLength + 58))
+    };
+    hero.path = [];
+    hero.pathIndex = 0;
+    actionTarget = null;
+    pendingBridgeTarget = null;
+    showMessage("Moonwater catches Elara and returns her to the safe bank");
+    playMagicalTone(300, 180, .42, "sine");
+  }
+
   function setDestination(x, y) {
     hero.targetX = Math.max(24, Math.min(worldMap.width - 24, x));
     hero.targetY = Math.max(24, Math.min(worldMap.height - 24, y));
+    pendingBridgeTarget = null;
+    const waterGear = gears.find(gear =>
+      Math.abs(hero.targetX - gear.x) <= bridgeHalfLength + 28 &&
+      Math.abs(hero.targetY - pathCenterY(gear.x)) <= walkableHalfWidth &&
+      (!isBridgePassable(gear) ||
+        Math.abs(hero.targetY - pathCenterY(gear.x)) > gear.gapHalfWidth - 18)
+    );
+    if (waterGear) {
+      fallIntoMoonwater(waterGear);
+      return;
+    }
+    const blockedGearIndex = gears.findIndex(gear =>
+      !isBridgePassable(gear) &&
+      ((hero.x < gear.x && hero.targetX >= gear.x) ||
+        (hero.x > gear.x && hero.targetX <= gear.x))
+    );
+    if (blockedGearIndex >= 0) {
+      const gear = gears[blockedGearIndex];
+      const node = pigmentNodes[blockedGearIndex];
+      pendingBridgeTarget = {
+        gearIndex: blockedGearIndex,
+        x: hero.targetX,
+        y: hero.targetY
+      };
+      hero.targetX = hero.x < gear.x ? node.x : gear.x + 220;
+      hero.targetY = node.y;
+      const approach = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
+      hero.path = approach.waypoints;
+      hero.pathIndex = 0;
+      showMessage(`Bridge raised · follow the ${node.name} vine, then FLASH on the pulse`);
+      return;
+    }
     const route = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
     hero.path = route.waypoints;
     hero.pathIndex = 0;
@@ -1612,12 +1781,20 @@
     for (const gear of gears) {
       if (gear.frozenUntil && gear.frozenUntil <= elapsed) {
         gear.frozenUntil = 0;
-        gear.safeUntilLeave = isInsideCrossing(gear, hero.x, hero.y, 18);
+        gear.safeUntilLeave = isOnBridge(gear, hero.x, hero.y);
       }
-      if (gear.safeUntilLeave && !isInsideCrossing(gear, hero.x, hero.y, 18)) {
+      if (gear.safeUntilLeave && !isOnBridge(gear, hero.x, hero.y)) {
         gear.safeUntilLeave = false;
       }
-      if (gear.frozenUntil <= elapsed) {
+      const heldOpen = gear.frozenUntil > elapsed || gear.safeUntilLeave;
+      const targetAngle = heldOpen ? 0 : Math.PI / 2;
+      const angularStep = Math.PI / 2 / bridgeLoweringDuration * delta;
+      if (gear.bridgeAngle < targetAngle) {
+        gear.bridgeAngle = Math.min(targetAngle, gear.bridgeAngle + angularStep);
+      } else if (gear.bridgeAngle > targetAngle) {
+        gear.bridgeAngle = Math.max(targetAngle, gear.bridgeAngle - angularStep);
+      }
+      if (!heldOpen && gear.bridgeAngle >= Math.PI / 2) {
         gear.angle = (gear.angle + gear.speed * delta) % (Math.PI * 2);
       }
     }
@@ -1681,10 +1858,15 @@
     }
     const { node, distance } = nearest;
     const gear = gears[node.gearIndex];
-    const name = `${node.name.toUpperCase()} NODE`;
+    const name = `${node.name.toUpperCase()} NODE → GEAR ${gear.label}`;
     const frozenRemaining = Math.max(0, gear.frozenUntil - elapsed);
     let status;
-    if (frozenRemaining > 0) status = `SAFE GAP FROZEN · ${frozenRemaining.toFixed(1)}s`;
+    if (gear.safeUntilLeave) status = "CROSS SAFELY · BRIDGE HELD";
+    else if (frozenRemaining > 0) {
+      status = isBridgePassable(gear)
+        ? `CROSS NOW · ${frozenRemaining.toFixed(1)}s`
+        : `BRIDGE LOWERING · ${frozenRemaining.toFixed(1)}s`;
+    }
     else if (node.errorUntil > elapsed) status = "TIMING MISSED · WAIT FOR PULSE";
     else if (distance > flashRange) status = "MOVE CLOSER TO ACTIVATE";
     else if (isNodeWindowOpen(node, elapsed)) status = "PULSE OPEN · FLASH NOW";
@@ -1698,11 +1880,76 @@
     lastNodeStatus = status;
   }
 
+  function updateCrossingProgress() {
+    for (const gear of gears) {
+      const onBridge = isOnBridge(gear, hero.x, hero.y);
+      if (gear.crossingFrom === null && onBridge) {
+        gear.crossingFrom = hero.x < gear.x ? -1 : 1;
+      } else if (gear.crossingFrom !== null && !onBridge) {
+        const crossedToOtherSide = gear.crossingFrom < 0
+          ? hero.x > gear.x + bridgeHalfLength - 18
+          : hero.x < gear.x - bridgeHalfLength + 18;
+        if (crossedToOtherSide && !gear.crossed) {
+          gear.crossed = true;
+          showMessage(`Bridge ${gear.label} crossed safely`);
+          playMagicalTone(430, 760, .3, "triangle");
+          if (gears.every(item => item.crossed)) awardMoonseedGift();
+        }
+        gear.crossingFrom = null;
+      }
+    }
+  }
+
+  function awardMoonseedGift() {
+    if (moonseedGiftAwarded) return;
+    moonseedGiftAwarded = true;
+    giftStatusRow.hidden = false;
+    stamina = maxStamina;
+    flashReadyAt = elapsed;
+    rewardBurstUntil = elapsed + 2.8;
+    showMessage("The Moonseed charm restores Elara · full stamina and FLASH");
+    updateFlashHud();
+    updateStaminaHud();
+    playMagicalTone(510, 1180, .65, "triangle");
+  }
+
+  function updateBridgeHud() {
+    const crossed = gears.reduce((count, gear) => count + (gear.crossed ? 1 : 0), 0);
+    const progress = `${crossed} / ${gears.length}`;
+    if (progress !== lastBridgeProgress) bridgeProgress.textContent = progress;
+    lastBridgeProgress = progress;
+
+    let nearestIndex = 0;
+    let nearestDistance = Infinity;
+    for (let index = 0; index < gears.length; index++) {
+      const distance = Math.hypot(hero.x - gears[index].x, hero.y - gears[index].y);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestIndex = index;
+      }
+    }
+    const gear = gears[nearestIndex];
+    const node = pigmentNodes[nearestIndex];
+    let status;
+    if (gear.crossed) status = `CROSSED · ${gear.label}`;
+    else if (gear.safeUntilLeave) status = `CLEAR THE DECK · ${gear.label}`;
+    else if (gear.frozenUntil > elapsed) {
+      status = isBridgePassable(gear) ? `LOWERED · ${gear.label}` : `LOWERING · ${gear.label}`;
+    } else {
+      status = `RAISED · ${node.name.toUpperCase()} NODE`;
+    }
+    if (status !== lastBridgeStatus) bridgeStatus.textContent = status;
+    lastBridgeStatus = status;
+  }
+
   function updateProgressHud() {
     const reached = checkpoints.reduce((count, checkpoint) => count + (checkpoint.reached ? 1 : 0), 0);
     const label = `${reached} / ${checkpoints.length}`;
+    const crossed = gears.findIndex(gear => !gear.crossed);
     const objective = gateReached
       ? "Moonlit Gate reached · Forest is open"
+      : crossed >= 0
+      ? `Cross bridge ${crossed + 1} · reach ${pigmentNodes[crossed].name} node`
       : reached < checkpoints.length
       ? `Reach checkpoint ${reached + 1}`
       : "Reach the Moonlit Gate";
@@ -1807,6 +2054,7 @@
         prism.collected = true;
         prism.collectedAt = elapsed;
         collectedPrismCount++;
+        stamina = Math.min(maxStamina, stamina + 30);
         for (let particleIndex = 0; particleIndex < 14; particleIndex++) {
           const angle = particleIndex * 2.399;
           prismEffects.push({
@@ -1825,10 +2073,10 @@
         playMagicalTone(620, 1040, .24, "sine");
         if (collectedPrismCount === prisms.length) {
           rewardBurstUntil = elapsed + 2.8;
-          showMessage("Every prism sings; the jungle answers your light");
+          showMessage("Every prism sings · +30 stamina; the jungle answers your light");
           playMagicalTone(510, 1180, .65, "triangle");
         } else {
-          showMessage(`Prism fragment found · ${collectedPrismCount}/${prisms.length}`);
+          showMessage(`Prism fragment · +30 stamina · ${collectedPrismCount}/${prisms.length}`);
         }
       }
     }
@@ -1886,13 +2134,18 @@
       playMagicalTone(310, 185, .3, "sawtooth");
     } else {
       node.errorUntil = 0;
-      node.successUntil = elapsed + flashDuration;
-      gear.frozenUntil = elapsed + flashDuration;
-      gear.safeUntilLeave = isInsideCrossing(gear, hero.x, hero.y, 18);
+      gear.frozenUntil = elapsed + flashDuration + bridgeLoweringDuration;
+      node.successUntil = gear.frozenUntil;
+      gear.safeUntilLeave = isOnBridge(gear, hero.x, hero.y);
+      if (pendingBridgeTarget && pendingBridgeTarget.gearIndex === node.gearIndex) {
+        hero.targetX = pendingBridgeTarget.x;
+        hero.targetY = pendingBridgeTarget.y;
+        pendingBridgeTarget = null;
+      }
       const route = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
       hero.path = route.waypoints;
       hero.pathIndex = 0;
-      showMessage(`Perfect pulse! ${node.name} gear frozen for ${flashDuration}s`);
+      showMessage(`Perfect pulse! ${node.name} gear lowers the bridge`);
       playMagicalTone(560, 980, .42, "sine");
     }
     updateStroboscopeHud();
@@ -1902,13 +2155,40 @@
   function updateGame(delta) {
     updateGears(delta);
     updateFlashHud();
+    if (waterFall) {
+      if (elapsed - waterFall.startedAt >= .75) {
+        hero.x = waterFall.respawnX;
+        hero.y = waterFall.respawnY;
+        hero.targetX = hero.x;
+        hero.targetY = hero.y;
+        hero.path = [];
+        hero.pathIndex = 0;
+        waterFall = null;
+      } else {
+        walking = false;
+        running = false;
+        return;
+      }
+    }
+    if (!hero.path.length) {
+      for (const gear of gears) {
+        const headingAcross = hero.x < gear.x
+          ? hero.targetX > gear.x + bridgeHalfLength
+          : hero.targetX < gear.x - bridgeHalfLength;
+        if (!headingAcross || !isBridgePassable(gear)) continue;
+        const route = planPath(hero.targetX, hero.targetY, hero.x, hero.y, 18, "hero");
+        hero.path = route.waypoints;
+        hero.pathIndex = 0;
+        break;
+      }
+    }
     if (pointerHoldEligible && !dragMoved && !pointerHoldRunning &&
         pointerDownAt !== null && elapsed - pointerDownAt >= .35) {
       pointerHoldRunning = true;
       updateMovementHud();
     }
     walking = false;
-    running = movementMode === "run" || pointerHoldRunning;
+    running = (movementMode === "run" || pointerHoldRunning) && stamina > 0;
     const waypoint = hero.path[hero.pathIndex];
     if (waypoint) {
       let dx = waypoint.x - hero.x;
@@ -1969,8 +2249,11 @@
     else stamina = Math.min(maxStamina, stamina + staminaRecoveryRate * delta);
     updateStaminaHud();
     updatePrisms(delta);
+    updateCrossingProgress();
     updateCheckpoints();
     updateStroboscopeHud();
+    updateBridgeHud();
+    updateProgressHud();
     updateGuardian(delta);
 
     const cameraX = Math.max(0, Math.min(worldMap.width - 1440, hero.x - 720));
@@ -2280,6 +2563,9 @@
       gear.angle = index * .31;
       gear.frozenUntil = 0;
       gear.safeUntilLeave = false;
+      gear.bridgeAngle = Math.PI / 2;
+      gear.crossingFrom = null;
+      gear.crossed = false;
     });
     pigmentNodes.forEach(node => {
       node.successUntil = 0;
@@ -2289,6 +2575,11 @@
     worldMushrooms.forEach(mushroom => { mushroom.awakened = false; });
     actionTarget = null;
     fireflyGlowUntil = 0;
+    rewardBurstUntil = 0;
+    pendingBridgeTarget = null;
+    waterFall = null;
+    moonseedGiftAwarded = false;
+    giftStatusRow.hidden = true;
     flashReadyAt = elapsed;
     flashBurst = null;
     message = "";
@@ -2312,6 +2603,7 @@
     updatePrismHud();
     updateProgressHud();
     updateStroboscopeHud();
+    updateBridgeHud();
   }
 
   function enterGame() {
